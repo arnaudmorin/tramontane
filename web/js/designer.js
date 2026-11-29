@@ -5,6 +5,7 @@ import * as M from './wfmodel.js';
 import { kvEditor, inputListEditor, section, parseSpec, parseActionRef, workflowVariables } from './kveditor.js';
 import { SampleStore, sampleButton, exprField, exprInline, statusLine, conditionBuilder, parseCondition, loopEditor, pickFromResult } from './exprfield.js';
 import { buildScope, loadDocs } from './yaql/mistral.js';
+import { InspectorPanel } from './inspector.js';
 
 const STORE = 'mistral-ui:pos:';
 let actionCache = null;
@@ -73,9 +74,9 @@ export class Designer {
       onDrop: (data, p) => this.addTaskFrom(data, p),
     });
     this.palette = h('div', { class: 'palette' });
-    this.inspector = h('div', { class: 'inspector' });
+    this.panel = new InspectorPanel();
     this.canvas = h('div', { class: 'canvas' });
-    this.el = h('div', { class: 'designer' }, this.palette, this.canvas, this.inspector);
+    this.el = h('div', { class: 'designer' }, this.palette, this.canvas, this.panel.el);
     this.buildCanvas();
     this.buildPalette();
     this.refresh(true);
@@ -155,7 +156,7 @@ export class Designer {
     this.undoBtn = btn('', () => this.undo(), { icon: 'undo', iconOnly: true, title: 'Undo (Ctrl+Z)' });
     this.redoBtn = btn('', () => this.redo(), { icon: 'redo', iconOnly: true, title: 'Redo (Ctrl+Shift+Z)' });
     const ur = h('div', { class: 'btn-group editable-only' }, this.undoBtn, this.redoBtn);
-    extra.push(ur, sampleButton(this.sample, () => this.execWfName()));
+    extra.push(ur, btn('Workflow', () => this.openSettings(), { icon: 'sliders', title: 'Workflow settings: input, output, vars' }), sampleButton(this.sample, () => this.execWfName()));
     const tb = this.graph.toolbar(extra);
     this.canvasHead.replaceChildren(tb);
     this.updateUndoButtons();
@@ -224,9 +225,10 @@ export class Designer {
   }
 
   onKey(e) {
-    if (!this.editable || !this.el.isConnected) return;
+    if (!this.el.isConnected) return;
     const inField = e.target.closest && e.target.closest('input, textarea, select');
     if (inField) return;
+    if (!this.editable) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
       e.preventDefault();
       e.shiftKey ? this.redo() : this.undo();
@@ -321,15 +323,19 @@ export class Designer {
   }
 
   renderInspector(sel) {
-    const ins = clear(this.inspector);
     const wf = this.wf;
-    if (!wf) { ins.append(h('div', { class: 'ins-body muted' }, 'No workflow in this definition')); return; }
-    let body;
-    if (sel && sel.type === 'node' && wf.tasks && wf.tasks[sel.id]) body = this.taskInspector(sel.id);
-    else if (sel && sel.type === 'edge') body = this.edgeInspector(sel.id);
-    else if (sel && sel.type === 'node') body = this.extraNodeInspector(sel.id);
-    else body = this.workflowInspector();
-    ins.append(...body);
+    let view;
+    if (!wf) view = { kind: 'none', key: 'none', title: 'Workflow', body: [h('div', { class: 'ins-body muted' }, 'No workflow in this definition')] };
+    else if (sel && sel.type === 'node' && wf.tasks && wf.tasks[sel.id]) view = this.taskInspector(sel.id);
+    else if (sel && sel.type === 'edge') view = this.edgeInspector(sel.id);
+    else if (sel && sel.type === 'node') view = this.extraNodeInspector(sel.id);
+    else view = this.workflowInspector();
+    this.panel.show(view);
+  }
+
+  openSettings() {
+    this.graph.select(null, false);
+    this.renderInspector(null);
   }
 
   fs(...children) {
@@ -367,10 +373,6 @@ export class Designer {
     return field(label, input, hint);
   }
 
-  head(title, sub, actions = []) {
-    return h('div', { class: 'ins-head' }, h('div', { class: 'grow' }, h('h2', { class: 'ellipsis' }, title), sub ? h('div', { class: 'muted small' }, sub) : null), actions);
-  }
-
   workflowInspector() {
     const wf = this.wf;
     const name = this.wfName;
@@ -389,30 +391,36 @@ export class Designer {
       ['direct', 'reverse'].map(t => h('option', { value: t, selected: M.wfType(wf) === t }, t)));
     const tags = h('input', { value: (wf.tags || []).join(', '), placeholder: 'tag1, tag2' });
     tags.addEventListener('change', () => this.mutate(() => {
-      const t = tags.value.split(',').map(s => s.trim()).filter(Boolean);
+      const t = tags.value.split(',').map(x => x.trim()).filter(Boolean);
       if (t.length) wf.tags = t; else delete wf.tags;
     }, { rerenderInspector: false }));
-    return [
-      this.head(name, `${M.wfType(wf)} workflow · ${tasks} task${tasks === 1 ? '' : 's'}`),
-      this.fs(
-        field('Name', nameInput, this.lockName ? 'rename by creating a new workflow' : null),
-        this.textField('Description', wf, 'description'),
-        h('div', { class: 'field-grid' }, field('Type', type), field('Tags', tags)),
-        this.workflowInputSection(wf),
-        this.workflowOutputSection(wf),
-        h('details', null, h('summary', null, 'Advanced'), h('div', null,
-          this.yamlField('Vars', wf, 'vars', { rows: 3 }),
+    const count = v => (Array.isArray(v) ? v.length : (M.isObj(v) ? Object.keys(v).length : 0)) || null;
+    const adv = ['vars', 'output-on-error', 'task-defaults'].filter(k => wf[k] !== undefined).length || null;
+    return {
+      kind: 'workflow',
+      key: 'wf:' + name,
+      title: name,
+      sub: `${M.wfType(wf)} workflow · ${tasks} task${tasks === 1 ? '' : 's'}`,
+      tabs: [
+        { key: 'general', label: 'General', render: () => this.fs(
+          field('Name', nameInput, this.lockName ? 'rename by creating a new workflow' : null),
+          this.textField('Description', wf, 'description'),
+          h('div', { class: 'field-grid' }, field('Type', type), field('Tags', tags)),
+          !this.editable ? null : h('div', { class: 'tip' }, icon('alert'), h('span', null, 'Drag tasks from the left palette, connect them with the colored ports, then click a task to configure it.'))) },
+        { key: 'input', label: 'Input', badge: count(wf.input), render: () => this.fs(this.workflowInputSection(wf)) },
+        { key: 'output', label: 'Output', badge: count(wf.output), render: () => this.fs(this.workflowOutputSection(wf)) },
+        { key: 'advanced', label: 'Advanced', badge: adv, render: () => this.fs(
+          this.yamlField('Vars', wf, 'vars', { rows: 4, hint: 'variables available as $.name' }),
           this.yamlField('Output on error', wf, 'output-on-error', { rows: 3 }),
-          this.yamlField('Task defaults', wf, 'task-defaults', { rows: 4, hint: 'retry, timeout, on-error…' }))),
-        !this.editable ? null : h('div', { class: 'muted small' }, 'Tip: drag tasks from the left palette, connect them with the colored ports, then click a task to configure it.')),
-    ];
+          this.yamlField('Task defaults', wf, 'task-defaults', { rows: 5, hint: 'retry, timeout, on-error… for every task' })) },
+      ],
+    };
   }
 
   extraNodeInspector(id) {
     const edge = this.graph.edges.find(e => e.data.target === id);
     const node = this.graph.nodes.get(id);
     const missing = node && node.data.missing;
-    const out = [this.head(node ? node.data.label : id, missing ? 'Undefined task' : 'Engine command')];
     const body = [];
     if (missing) {
       body.push(h('div', { class: 'error-box' }, `Task "${id}" is referenced but not defined.`));
@@ -421,18 +429,17 @@ export class Designer {
       body.push(h('div', { class: 'muted' }, 'Engine commands (fail, succeed, pause, noop) end or pause the workflow when reached.'));
     }
     if (edge) body.push(btn('Edit transition', () => this.graph.select({ type: 'edge', id: edge.data.id }), { icon: 'link' }));
-    out.push(h('div', { class: 'ins-body' }, body));
-    return out;
+    return { kind: 'extra', key: 'x:' + id, title: node ? node.data.label : id, sub: missing ? 'Undefined task' : 'Engine command', body: [h('div', { class: 'ins-body' }, body)] };
   }
 
   edgeInspector(id) {
     const wf = this.wf;
     const info = M.edgeInfo(wf, id);
     if (!info) return this.workflowInspector();
-    const del = this.editable ? btn('', () => this.deleteSelection({ type: 'edge', id }), { icon: 'trash', iconOnly: true, cls: 'danger sm', title: 'Delete transition' }) : null;
+    const del = this.editable ? btn('', () => this.deleteSelection({ type: 'edge', id }), { icon: 'trash', iconOnly: true, cls: 'danger sm ghost', title: 'Delete transition' }) : null;
     if (info.clause === 'requires') {
-      return [this.head('Requirement', `${info.target} → ${info.source}`, [del]),
-        h('div', { class: 'ins-body' }, h('div', { class: 'muted' }, `"${info.source}" requires "${info.target}" to complete first.`))];
+      return { kind: 'edge', key: 'e:' + id, title: 'Requirement', sub: `${info.target} → ${info.source}`, actions: [del],
+        body: [h('div', { class: 'ins-body' }, h('div', { class: 'muted' }, `"${info.source}" requires "${info.target}" to complete first.`))] };
     }
     const clauseSel = h('select', null, M.CLAUSES.map(c => h('option', { value: c, selected: c === info.clause }, c)));
     clauseSel.addEventListener('change', () => {
@@ -444,15 +451,18 @@ export class Designer {
     target.addEventListener('change', () => this.mutate(() => M.updateEdge(wf, id, { raw: target.value.trim() }), { rerenderInspector: false }));
     const cond = this.conditionField('Condition', info.condition || '', v => this.mutate(() => M.updateEdge(wf, id, { condition: v.trim() }), { rerenderInspector: false }),
       this.exprCtx(info.source, 'transition'), 'empty = always taken');
-    return [
-      this.head('Transition', `${info.source} —${info.clause}→ ${M.parseTarget(info.raw).name}`, [del]),
-      this.fs(
-        field('Trigger', clauseSel),
-        field('Next task', target, 'task name, or fail / succeed / pause with optional params'),
+    return {
+      kind: 'edge',
+      key: 'e:' + id,
+      title: 'Transition',
+      sub: `${info.source} —${info.clause}→ ${M.parseTarget(info.raw).name}`,
+      actions: [btn('', () => this.graph.select({ type: 'node', id: info.source }), { icon: 'link', iconOnly: true, cls: 'ghost sm', title: `Open ${info.source}` }), del],
+      body: [this.fs(
+        h('div', { class: 'field-grid' }, field('Trigger', clauseSel), field('Next task', target)),
         cond,
         h('div', { class: 'muted small' }, 'Order matters: transitions are evaluated in order on the source task.'),
-        this.datalist()),
-    ];
+        this.datalist())],
+    };
   }
 
   taskDatalistId() { return 'dl-tasks-' + this.graph.uid; }
@@ -492,54 +502,70 @@ export class Designer {
       for (const [k, val] of Object.entries(tmp)) if (k !== 'action' && k !== 'workflow') task[k] = val;
     }));
 
-    const del = this.editable ? btn('', () => this.deleteSelection({ type: 'node', id: name }), { icon: 'trash', iconOnly: true, cls: 'danger sm', title: 'Delete task' }) : null;
-    const main = [field('Name', nameInput), field('Type', typeSel)];
-    const desc = h('div', { class: 'muted small ref-desc' });
-    if (kind === 'action') main.push(this.textField('Action', task, 'action', { list: actionsList, mono: true, rerender: true }), desc);
-    if (kind === 'workflow') main.push(this.textField('Workflow', task, 'workflow', { list: wfList, mono: true, rerender: true }), desc);
-    main.push(this.textField('Description', task, 'description'));
-    if (kind !== 'noop') main.push(this.taskInputSection(name, task, kind, desc));
-    main.push(this.publishSection(name, task));
-
+    const del = this.editable ? btn('', () => this.deleteSelection({ type: 'node', id: name }), { icon: 'trash', iconOnly: true, cls: 'danger sm ghost', title: 'Delete task' }) : null;
     const parseNum = v => scalar(v);
-    const advanced = [
-      h('details', { open: !!(task['with-items'] || task.join !== undefined) }, h('summary', null, 'Flow control'), h('div', null,
-        this.isReverse ? this.requiresField(task) : this.textField('Join', task, 'join', { hint: 'all, one or a number', parse: parseNum, placeholder: 'none' }),
-        h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'With items', h('span', { class: 'hint' }, ' — loop')),
-          loopEditor({ task, ctx: this.exprCtx(name, 'loop'), disabled: !this.editable, onChange: v => this.mutate(() => { if (v === undefined) delete task['with-items']; else task['with-items'] = v; }, { rerenderInspector: false }) })),
-        h('div', { class: 'field-grid' },
-          this.textField('Concurrency', task, 'concurrency', { parse: parseNum }),
-          this.textField('Target', task, 'target')),
-        h('div', { class: 'field-grid' },
-          this.textField('Keep result', task, 'keep-result', { parse: parseNum, placeholder: 'true' }),
-          this.textField('Safe rerun', task, 'safe-rerun', { parse: parseNum, placeholder: 'false' })),
-        this.yamlField('Publish on error', task, 'publish-on-error', { rows: 2 }))),
-      h('details', { open: !!(task.retry || task.timeout) }, h('summary', null, 'Policies'), h('div', null,
-        this.retryFields(task, name),
-        h('div', { class: 'field-grid' },
-          this.textField('Timeout (s)', task, 'timeout', { parse: parseNum }),
-          this.textField('Pause before', task, 'pause-before', { parse: parseNum, placeholder: 'false' })),
-        h('div', { class: 'field-grid' },
-          this.textField('Wait before (s)', task, 'wait-before', { parse: parseNum }),
-          this.textField('Wait after (s)', task, 'wait-after', { parse: parseNum })),
-        this.conditionField('Fail on', task['fail-on'] == null ? '' : String(task['fail-on']), v => this.mutate(() => { if (v.trim()) task['fail-on'] = v.trim(); else delete task['fail-on']; }, { rerenderInspector: false }),
-          this.exprCtx(name, 'transition'), 'fail the task when true', false))),
-    ];
 
-    const out = [
-      this.head(name, kind === 'workflow' ? 'Sub-workflow task' : kind === 'action' ? 'Action task' : 'No-op task', [del]),
-      this.fs(
-        ...main,
-        this.isReverse ? null : this.transitionsEditor(name, task),
-        ...advanced,
-        this.rawTaskEditor(name, task),
-        this.datalist(),
-        h('datalist', { id: actionsList }),
-        h('datalist', { id: wfList })),
-    ];
-    loadActions().then(list => { const dl = document.getElementById(actionsList); if (dl) dl.append(...list.map(a => h('option', { value: a.name }))); });
-    loadWorkflowNames().then(list => { const dl = document.getElementById(wfList); if (dl) dl.append(...list.map(a => h('option', { value: a.name }))); });
-    return out;
+    const general = () => {
+      const desc = h('div', { class: 'muted small ref-desc' });
+      const out = [h('div', { class: 'field-grid' }, field('Name', nameInput), field('Type', typeSel))];
+      if (kind === 'action') out.push(this.textField('Action', task, 'action', { list: actionsList, mono: true, rerender: true }), desc);
+      if (kind === 'workflow') out.push(this.textField('Workflow', task, 'workflow', { list: wfList, mono: true, rerender: true }), desc);
+      out.push(this.textField('Description', task, 'description'));
+      if (kind !== 'noop') out.push(this.taskInputSection(name, task, kind, desc));
+      const lists = [h('datalist', { id: actionsList }), h('datalist', { id: wfList })];
+      loadActions().then(list => { const d = document.getElementById(actionsList); if (d) d.append(...list.map(a => h('option', { value: a.name }))); });
+      loadWorkflowNames().then(list => { const d = document.getElementById(wfList); if (d) d.append(...list.map(a => h('option', { value: a.name }))); });
+      return this.fs(...out, ...lists);
+    };
+
+    const flow = () => this.fs(
+      this.isReverse ? this.requiresField(task) : this.transitionsEditor(name, task),
+      h('div', { class: 'ins-sep' }),
+      h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Loop', h('span', { class: 'hint' }, ' — with-items')),
+        loopEditor({ task, ctx: this.exprCtx(name, 'loop'), disabled: !this.editable, onChange: v => this.mutate(() => { if (v === undefined) delete task['with-items']; else task['with-items'] = v; }) })),
+      h('div', { class: 'field-grid' },
+        this.textField('Concurrency', task, 'concurrency', { parse: parseNum, placeholder: 'unlimited', hint: 'parallel items' }),
+        this.isReverse ? null : this.textField('Join', task, 'join', { hint: 'all, one or a number', parse: parseNum, placeholder: 'none' })),
+      this.datalist());
+
+    const publish = () => this.fs(
+      this.publishSection(name, task),
+      this.yamlField('Publish on error', task, 'publish-on-error', { rows: 2 }));
+
+    const policies = () => this.fs(
+      this.retryFields(task, name),
+      h('div', { class: 'ins-sep' }),
+      h('div', { class: 'field-grid' },
+        this.textField('Timeout (s)', task, 'timeout', { parse: parseNum }),
+        this.textField('Pause before', task, 'pause-before', { parse: parseNum, placeholder: 'false' })),
+      h('div', { class: 'field-grid' },
+        this.textField('Wait before (s)', task, 'wait-before', { parse: parseNum }),
+        this.textField('Wait after (s)', task, 'wait-after', { parse: parseNum })),
+      this.conditionField('Fail on', task['fail-on'] == null ? '' : String(task['fail-on']), v => this.mutate(() => { if (v.trim()) task['fail-on'] = v.trim(); else delete task['fail-on']; }, { rerenderInspector: false }),
+        this.exprCtx(name, 'transition'), 'fail the task when true', false),
+      h('div', { class: 'field-grid' },
+        this.textField('Keep result', task, 'keep-result', { parse: parseNum, placeholder: 'true' }),
+        this.textField('Safe rerun', task, 'safe-rerun', { parse: parseNum, placeholder: 'false' })),
+      this.textField('Target', task, 'target', { hint: 'executor to run the action on' }));
+
+    const nTrans = this.isReverse ? M.requiresList(task).length : M.CLAUSES.reduce((n, c) => n + M.clauseEntries(task[c]).length, 0);
+    const flowBadge = [nTrans || null, task['with-items'] ? '∀' : null].filter(Boolean).join(' ') || null;
+    const nPub = M.isObj(task.publish) ? Object.keys(task.publish).length : (task.publish ? 1 : 0);
+    const nPol = ['retry', 'timeout', 'pause-before', 'wait-before', 'wait-after', 'fail-on', 'keep-result', 'safe-rerun', 'target'].filter(k => task[k] !== undefined).length;
+    return {
+      kind: 'task',
+      key: 't:' + name,
+      title: name,
+      sub: kind === 'workflow' ? `Sub-workflow · ${task.workflow}` : kind === 'action' ? `Action · ${String(task.action).split(/\s/)[0]}` : 'No-op task',
+      actions: [del],
+      tabs: [
+        { key: 'general', label: 'Task', render: general },
+        { key: 'flow', label: 'Flow', icon: 'branch', badge: flowBadge, badgeCls: 'accent', render: flow },
+        { key: 'publish', label: 'Publish', badge: nPub || null, render: publish },
+        { key: 'policies', label: 'Policies', badge: nPol || null, render: policies },
+        { key: 'yaml', label: 'YAML', render: () => this.rawTaskEditor(name, task) },
+      ],
+    };
   }
 
   varChips(exceptTask) {
@@ -762,11 +788,9 @@ export class Designer {
   }
 
   rawTaskEditor(name, task) {
-    const ta = h('textarea', { rows: 10 });
+    const ta = h('textarea', { rows: 18, class: 'yaml-ta', disabled: !this.editable });
     const err = h('div', { class: 'field-error' });
-    const det = h('details', null, h('summary', null, 'Task YAML'), h('div', null, ta, err,
-      this.editable ? h('div', { class: 'muted small' }, 'Changes apply when the field loses focus.') : null));
-    det.addEventListener('toggle', async () => { if (det.open) ta.value = await yamlSnippet(task); });
+    yamlSnippet(task).then(v => { ta.value = v; });
     ta.addEventListener('change', async () => {
       let v;
       try { v = await api.toJSON(ta.value); } catch (e) { err.textContent = errMsg(e); return; }
@@ -774,6 +798,7 @@ export class Designer {
       err.textContent = '';
       this.mutate(() => { this.wf.tasks[name] = v; });
     });
-    return det;
+    return h('div', { class: 'ins-body' }, ta, err,
+      this.editable ? h('div', { class: 'muted small' }, 'Changes apply when the field loses focus.') : null);
   }
 }
