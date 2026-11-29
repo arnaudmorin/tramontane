@@ -6,6 +6,7 @@ import { kvEditor, inputListEditor, section, parseSpec, parseActionRef, workflow
 import { SampleStore, sampleButton, exprField, exprInline, statusLine, conditionBuilder, parseCondition, loopEditor, pickFromResult } from './exprfield.js';
 import { buildScope, loadDocs } from './yaql/mistral.js';
 import { InspectorPanel } from './inspector.js';
+import { testRunAction } from './testrun.js';
 
 const STORE = 'mistral-ui:pos:';
 let actionCache = null;
@@ -598,6 +599,10 @@ export class Designer {
         startRaw: !structured,
         value: () => task.input,
         onRaw: v => this.mutate(() => { if (v === undefined) delete task.input; else task.input = v; }),
+        extra: kind === 'action' && refName ? [h('button', { type: 'button', class: 'ghost sm tr-btn', title: 'Run this action once with test input and see its result', onclick: () => testRunAction({
+          action: refName, input: value(), params: meta.params, taskName: name, task, sample: this.sample,
+          scope: buildScope(this.wf, name, 'input'), publishScope: buildScope(this.wf, name, 'publish'),
+        }) }, icon('play'), 'Test')] : [],
         render: () => kvEditor({
           value: value(),
           params: meta.params,

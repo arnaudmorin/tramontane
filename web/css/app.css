@@ -535,3 +535,16 @@ body.resizing { cursor: col-resize; user-select: none; }
 .tip { display: flex; gap: 8px; align-items: flex-start; font-size: 12px; font-weight: 400; color: var(--fg-2); background: var(--info-soft); border-radius: 8px; padding: 8px 10px; }
 .tip .icon { color: var(--info); flex: none; margin-top: 1px; }
 textarea.yaml-ta { min-height: 320px; }
+.tr-btn { color: var(--accent); height: 22px; }
+.tr-warn { display: flex; gap: 8px; align-items: flex-start; font-size: 12.5px; line-height: 1.4; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--warning) 12%, transparent); color: var(--fg); }
+.tr-warn svg { color: var(--warning); flex: none; margin-top: 2px; }
+.tr-input { font: 12px var(--mono); min-height: 140px; }
+.tr-out:empty, .tr-pub:empty { display: none; }
+.tr-out, .tr-pub { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.tr-out .block pre, .tr-pub pre { max-height: 300px; overflow: auto; }
+.tr-pub h4 { margin: 4px 0 0; font-size: 13px; }
+.tr-pub-row { display: grid; grid-template-columns: minmax(80px, 25%) 1fr; gap: 8px; align-items: start; }
+.tr-pub-row pre { margin: 0; }
+.tr-fake { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
+.tr-fake summary { cursor: pointer; color: var(--accent); font-size: 12.5px; }
+.tr-fake[open] > * + * { margin-top: 6px; }

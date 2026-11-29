@@ -12,17 +12,38 @@ const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 // ------------------------------------------------------------- sample data
 
 export class SampleStore {
-  constructor() { this.sample = null; this.listeners = new Set(); }
+  constructor() { this.sample = null; this.mocks = new Map(); this.listeners = new Set(); }
   on(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
   emit() { this.listeners.forEach(fn => fn(this.sample)); }
-  clear() { this.sample = null; this.emit(); }
+  clear() { this.sample = null; this.mocks.clear(); this.emit(); }
   async load(id) {
     const execution = await api.get(`executions/${id}`);
     const tasks = await api.list('tasks', { workflow_execution_id: id }, 500);
     const need = tasks.filter(t => t.result === undefined).slice(0, 80);
     await Promise.all(need.map(async t => { try { Object.assign(t, await api.get(`tasks/${t.id}`)); } catch {} }));
     this.sample = { execution, tasks };
+    this.applyMocks();
     this.emit();
+  }
+  // Uses a test-run (or typed) result as the result of a task, on top of the picked execution if any.
+  mock(taskName, result, published) {
+    this.mocks.set(taskName, { result, published });
+    this.applyMocks();
+    this.emit();
+  }
+  applyMocks() {
+    if (!this.mocks.size) return;
+    const now = new Date().toISOString().replace('Z', '');
+    if (!this.sample) this.sample = { execution: { id: 'test-run', workflow_name: '', input: '{}', params: '{}', created_at: now }, tasks: [], synthetic: true };
+    const s = this.sample;
+    s.mocked = [...this.mocks.keys()];
+    for (const [taskName, { result, published }] of this.mocks) {
+      const t = s.tasks.filter(x => x.name === taskName).pop();
+      const fields = { state: 'SUCCESS', state_info: null, result: JSON.stringify(result === undefined ? null : result) };
+      if (published) fields.published = JSON.stringify(published);
+      if (t) Object.assign(t, fields);
+      else s.tasks.push({ id: 'test-' + taskName, name: taskName, type: 'ACTION', published: '{}', created_at: now, updated_at: now, ...fields });
+    }
   }
   context(task, scope) { return sampleContext(this.sample, task, scope); }
   evalValue(str, task, scope) {
@@ -39,7 +60,9 @@ export function sampleButton(store, getWfName) {
   const b = h('button', { type: 'button', class: 'sample-btn', title: 'Preview expressions with the data of a past execution' });
   const draw = () => {
     const s = store.sample;
-    b.replaceChildren(icon('eye'), s ? h('span', null, 'Data: ', h('b', { class: 'mono' }, shortId(s.execution.id))) : h('span', null, 'Preview data'));
+    const label = !s ? 'Preview data' : s.synthetic ? null : shortId(s.execution.id);
+    const mocked = s && s.mocked && s.mocked.length ? `test result${s.mocked.length > 1 ? 's' : ''}: ${s.mocked.join(', ')}` : null;
+    b.replaceChildren(icon('eye'), !s ? h('span', null, label) : h('span', null, 'Data: ', label ? h('b', { class: 'mono' }, label) : null, label && mocked ? ' + ' : null, mocked));
     b.classList.toggle('on', !!s);
   };
   b.addEventListener('click', () => pickSample(store, getWfName()));
@@ -636,7 +659,7 @@ export function openExprEditor({ value, ctx, mode = 'value', title, onApply, edi
       d.fix !== undefined && editable ? h('button', { type: 'button', class: 'link-btn', onclick: () => applyFix(ta, d) }, `Use ${d.fix.trim()}`) : null)));
     result.replaceChildren();
     if (!ctx.sample.sample) {
-      result.append(h('div', { class: 'xe-result-empty' }, icon('eye'), h('span', null, 'Pick an execution to see what this expression returns.'), btn('Preview data', () => pickSample(ctx.sample, ctx.wfName()), { cls: 'sm' })));
+      result.append(h('div', { class: 'xe-result-empty' }, icon('eye'), h('span', null, 'Pick an execution with "Preview data" above to see what this expression returns.')));
       return;
     }
     const c = ctx.sample.context(ctx.task, ctx.scope());
