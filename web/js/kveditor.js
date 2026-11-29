@@ -45,6 +45,63 @@ export function parseSpec(spec) {
   return { params, extra };
 }
 
+// Python docstring (reST) -> { summary, details: [paragraphs], params: {name: text}, returns }
+export function parseDoc(doc) {
+  const lines = String(doc || '').replace(/\r/g, '').split('\n');
+  const indents = lines.slice(1).filter(l => l.trim()).map(l => l.match(/^\s*/)[0].length);
+  const cut = indents.length ? Math.min(...indents) : 0;
+  const text = [lines[0].trim(), ...lines.slice(1).map(l => l.slice(cut))];
+  const out = { summary: '', details: [], params: {}, returns: '' };
+  const paras = [];
+  let cur = null;
+  for (const raw of text) {
+    const l = raw.trimEnd();
+    const field = l.match(/^:(param|parameter|arg|key|keyword)\s+(?:[\w.\[\]]+\s+)?(\w+):\s*(.*)$/) || l.match(/^:(returns?|rtype|raises?)(?:\s+\w+)?:\s*(.*)$/);
+    if (field) {
+      cur = field.length === 4 ? { param: field[2], text: field[3] } : { tag: field[1], text: field[2] };
+      paras.push(cur);
+    } else if (!l.trim()) {
+      cur = null;
+    } else if (cur && (cur.param || cur.tag) && /^\s/.test(l)) {
+      cur.text += ' ' + l.trim();
+    } else if (cur && !cur.param && !cur.tag) {
+      cur.text += (/^\s*([-*]|\d+\.)\s/.test(l) ? '\n' : ' ') + l.trim();
+    } else {
+      cur = { text: l.trim() };
+      paras.push(cur);
+    }
+  }
+  for (const p of paras) {
+    if (p.param) out.params[p.param] = p.text.trim();
+    else if (/^returns?$/.test(p.tag || '')) out.returns = p.text.trim();
+    else if (!p.tag && !out.summary) out.summary = p.text.trim();
+    else if (!p.tag) out.details.push(p.text.trim());
+  }
+  return out;
+}
+
+// Renders reST inline markup (``code``, :role:`x`, `x`) as DOM nodes.
+export function docText(s) {
+  const nodes = [];
+  const re = /``([^`]+)``|:\w+:`~?([^`]+)`|`([^`]+)`/g;
+  let last = 0, m;
+  s = String(s || '');
+  while ((m = re.exec(s))) {
+    if (m.index > last) nodes.push(s.slice(last, m.index));
+    nodes.push(m[1] ? h('code', null, m[1]) : (m[2] || m[3]).split('.').pop());
+    last = re.lastIndex;
+  }
+  if (last < s.length) nodes.push(s.slice(last));
+  return nodes;
+}
+
+// Splits "(allowed since microversion 2.74)" style notes out of a parameter doc.
+export function docNotes(s) {
+  const notes = [];
+  const text = String(s || '').replace(/\s*\(((?:allowed|deprecated|available|new|removed)[^()]*)\)/gi, (_, n) => { notes.push(n.trim()); return ''; }).trim();
+  return { text, notes };
+}
+
 // "std.echo output=\"hi\" x=1" -> { name, inline }
 export function parseActionRef(ref) {
   const tokens = splitTop(String(ref || ''), /\s/);
@@ -178,12 +235,35 @@ export function kvEditor({ value, params = [], allowExtra = true, keyPlaceholder
     return inp;
   };
 
-  for (const p of params) {
-    const val = valueInput(() => p.name, obj[p.name], p.required ? 'required' : (p.default !== undefined && p.default !== '' && p.default !== 'null' ? `default: ${p.default}` : 'optional'));
-    rows.append(h('div', { class: 'kv-row' + (p.required && obj[p.name] === undefined ? ' missing' : '') },
-      h('div', { class: 'kv-key fixed', title: p.description || p.name }, p.name, p.required ? h('span', { class: 'req', title: 'required' }, '*') : null),
-      enhance(val, () => p.name), h('span')));
-  }
+  const hasDefault = p => p.default !== undefined && p.default !== '' && p.default !== 'null';
+  const help = h('div', { class: 'kv-help' });
+  const showHelp = p => {
+    if (!p || (!p.description && !hasDefault(p))) { help.replaceChildren(); return; }
+    const { text, notes } = docNotes(p.description);
+    help.replaceChildren(h('b', { class: 'mono' }, p.name), ' ', ...docText(text),
+      ...notes.map(n => h('span', { class: 'kv-note' }, n)),
+      hasDefault(p) ? h('span', { class: 'kv-note' }, 'default: ' + p.default) : null);
+  };
+  // Long parameter lists only show the required and set ones; the others are picked on demand.
+  const collapse = params.length > 6;
+  const paramRow = new Map();
+  const addParamRow = (p, focus) => {
+    const val = valueInput(() => p.name, obj[p.name], p.required ? 'required' : (hasDefault(p) ? `default: ${p.default}` : 'optional'));
+    val.addEventListener('focus', () => showHelp(p));
+    val.addEventListener('blur', () => setTimeout(() => { if (!rows.contains(document.activeElement)) showHelp(null); }, 150));
+    const row = h('div', { class: 'kv-row' + (p.required && obj[p.name] === undefined ? ' missing' : ''), dataset: { param: p.name } },
+      h('div', { class: 'kv-key fixed', title: p.description ? `${p.name}: ${p.description}` : p.name }, p.name, p.required ? h('span', { class: 'req', title: 'required' }, '*') : null),
+      enhance(val, () => p.name),
+      collapse && !p.required && !disabled
+        ? h('button', { type: 'button', class: 'ghost sm icon-only kv-del', title: 'Remove', onclick: () => { delete obj[p.name]; row.remove(); paramRow.delete(p.name); showHelp(null); commit(); updateAdd(); } }, icon('x'))
+        : h('span'));
+    paramRow.set(p.name, row);
+    const idx = params.indexOf(p);
+    const next = [...rows.children].find(r => !r.dataset.param || params.findIndex(q => q.name === r.dataset.param) > idx);
+    rows.insertBefore(row, next || null);
+    if (focus) val.focus();
+  };
+  for (const p of params) if (!collapse || p.required || obj[p.name] !== undefined) addParamRow(p);
 
   const addRow = (k, v, focus) => {
     let key = k;
@@ -207,10 +287,40 @@ export function kvEditor({ value, params = [], allowExtra = true, keyPlaceholder
 
   const el = h('div', { class: 'kv-ed' }, rows);
   if (!params.length && !Object.keys(obj).length && emptyText) rows.append(h('div', { class: 'muted small kv-empty' }, emptyText));
-  if (allowExtra && !disabled) {
-    el.append(h('button', { type: 'button', class: 'ghost sm kv-add', onclick: () => { el.querySelector('.kv-empty')?.remove(); addRow('', undefined, true); } }, icon('plus'), params.length ? 'Add other parameter' : 'Add'));
-  }
-  el.append(statusBox);
+  const hidden = () => params.filter(p => !paramRow.has(p.name));
+  const pick = h('div', { class: 'kv-pick', hidden: true });
+  const addCustom = () => { el.querySelector('.kv-empty')?.remove(); pick.hidden = true; addRow('', undefined, true); };
+  const drawPick = filter => {
+    const q = filter.trim().toLowerCase();
+    const list = pick.querySelector('.kv-pick-list');
+    list.replaceChildren();
+    for (const p of hidden()) {
+      if (q && !p.name.toLowerCase().includes(q) && !(p.description || '').toLowerCase().includes(q)) continue;
+      const { text, notes } = docNotes(p.description);
+      list.append(h('button', { type: 'button', class: 'kv-pick-item', onclick: () => { pick.hidden = true; addParamRow(p, true); updateAdd(); } },
+        h('div', { class: 'kv-pick-name' }, h('span', { class: 'mono' }, p.name), hasDefault(p) ? h('span', { class: 'muted small mono' }, '= ' + p.default) : null,
+          ...notes.map(n => h('span', { class: 'kv-note' }, n))),
+        text ? h('div', { class: 'kv-pick-doc' }, ...docText(text)) : null));
+    }
+    if (allowExtra) list.append(h('button', { type: 'button', class: 'kv-pick-item custom', onclick: addCustom }, h('div', { class: 'kv-pick-name' }, icon('plus'), 'Custom parameter')));
+    if (!list.children.length) list.append(h('div', { class: 'muted small kv-empty' }, 'No match'));
+  };
+  const pickFilter = h('input', { type: 'search', placeholder: 'Search parameters', spellcheck: 'false', oninput: () => drawPick(pickFilter.value),
+    onkeydown: e => { if (e.key === 'Escape') { pick.hidden = true; } if (e.key === 'Enter') pick.querySelector('.kv-pick-item')?.click(); } });
+  pick.append(pickFilter, h('div', { class: 'kv-pick-list' }));
+  const addBtn = h('button', { type: 'button', class: 'ghost sm kv-add', onclick: () => {
+    if (!hidden().length) return addCustom();
+    pick.hidden = !pick.hidden;
+    if (!pick.hidden) { pickFilter.value = ''; drawPick(''); pickFilter.focus(); }
+  } });
+  const updateAdd = () => {
+    const n = hidden().length;
+    addBtn.replaceChildren(icon('plus'), n ? `Add parameter (${n} more)` : params.length ? 'Add other parameter' : 'Add');
+    addBtn.style.display = !disabled && (n || allowExtra) ? '' : 'none';
+    if (!n && !allowExtra) pick.hidden = true;
+  };
+  updateAdd();
+  el.append(help, addBtn, pick, statusBox);
   if (!disabled) el.append(chipBar('Insert', chips, () => lastFocus || el.querySelector('.kv-val')));
   el.append(err);
   return el;

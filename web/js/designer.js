@@ -2,7 +2,7 @@ import { h, icon, btn, clear, toast, errMsg, field, debounce, fuzzyFilter, highl
 import { api, yamlSnippet } from './api.js';
 import { GraphView, legend } from './graph.js';
 import * as M from './wfmodel.js';
-import { kvEditor, inputListEditor, section, parseSpec, parseActionRef, workflowVariables } from './kveditor.js';
+import { kvEditor, inputListEditor, section, parseSpec, parseActionRef, workflowVariables, parseDoc, docText } from './kveditor.js';
 import { SampleStore, sampleButton, exprField, exprInline, statusLine, conditionBuilder, parseCondition, loopEditor, pickFromResult } from './exprfield.js';
 import { buildScope, loadDocs } from './yaql/mistral.js';
 import { InspectorPanel } from './inspector.js';
@@ -48,6 +48,13 @@ function inputSkeleton(spec) {
     if (p && !p.includes('=') && !p.startsWith('*')) out[p] = '';
   }
   return out;
+}
+
+// Action docstring: summary always visible, the rest folded.
+function refDoc(doc) {
+  if (!doc.summary) return [];
+  const more = [...doc.details.map(d => h('p', null, ...docText(d))), doc.returns ? h('p', null, h('b', null, 'Returns: '), ...docText(doc.returns)) : null].filter(Boolean);
+  return [h('div', null, ...docText(doc.summary)), more.length ? h('details', { class: 'ref-more' }, h('summary', null, 'More'), ...more) : null];
 }
 
 export class Designer {
@@ -306,7 +313,7 @@ export class Designer {
           mode === 'actions'
             ? { kind: 'action', ref: a.name, input: a.input, name: a.name.split('.').pop() }
             : { kind: 'workflow', ref: a.name, name: a.name.split('.').pop() },
-          [a.name, a.input ? 'input: ' + a.input : '', a.description || ''].filter(Boolean).join('\n')));
+          [a.name, parseDoc(a.description).summary].filter(Boolean).join('\n')));
       }
       if (!matched.length) list.append(h('div', { class: 'muted small' }, 'No match'));
     };
@@ -610,7 +617,9 @@ export class Designer {
       const found = list.find(a => a.name === refName);
       if (!found) return;
       const spec = parseSpec(found.input);
-      if (descEl) descEl.textContent = found.description || '';
+      const doc = parseDoc(found.description);
+      for (const p of spec.params) p.description = doc.params[p.name];
+      if (descEl) descEl.replaceChildren(...refDoc(doc));
       build({ ...spec, known: true });
     });
     return holder;
