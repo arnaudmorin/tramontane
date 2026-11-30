@@ -197,6 +197,13 @@ export function parseEdgeId(id) {
   return { source, clause, index: Number(idx) };
 }
 
+// Task and workflow names cannot hold spaces: Mistral reads "- my task" in a
+// transition as task "my" with input "task". "=" breaks it the same way.
+export const BAD_NAME_CHARS = /[\s=]/;
+export function cleanName(s) {
+  return String(s || '').trim().replace(/[\s=]+/g, '_');
+}
+
 export function uniqueTaskName(wf, base = 'task') {
   const tasks = wf.tasks || {};
   base = base.replace(/[^\w-]+/g, '_').replace(/^_+|_+$/g, '') || 'task';
@@ -252,7 +259,8 @@ export function renameTask(wf, oldName, newName) {
       let changed = false;
       for (const e of entries) {
         const { name, params } = parseTarget(e.raw);
-        if (name === oldName) { e.raw = newName + (params ? (params.startsWith('(') ? '' : ' ') + params : ''); changed = true; }
+        if (e.raw.trim() === oldName) { e.raw = newName; changed = true; }
+        else if (name === oldName) { e.raw = newName + (params ? (params.startsWith('(') ? '' : ' ') + params : ''); changed = true; }
       }
       if (changed) setClauseEntries(task, clause, entries);
     }

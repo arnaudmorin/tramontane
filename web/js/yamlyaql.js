@@ -128,6 +128,20 @@ export function yaqlSupport(cm, { getDoc, getSample }) {
       if (!doc) return out;
       const scopes = new Map();
       lines.forEach((line, i) => {
+        // Task and workflow names with spaces or "=" cannot be used in transitions.
+        const k = lineInfo(line);
+        if (k && k.key && /[\s=]/.test(k.key) && /:\s*(#.*)?$/.test(line)) {
+          const p = yamlPath(n => lines[n] || '', i);
+          const q = p[0] === 'workflows' ? p.slice(1) : p;
+          const topLevel = p[0] === 'workflows' ? p.length === 2 : p.length === 1;
+          const what = q.length === 3 && q[1] === 'tasks' ? 'Task' : topLevel && !['version', 'name', 'description', 'tags', 'workflows', 'actions'].includes(q[0]) ? 'Workflow' : null;
+          if (what) {
+            out.push({
+              from: CM.Pos(i, k.keyCol), to: CM.Pos(i, k.keyCol + k.key.length), severity: 'error',
+              message: `${what} names cannot contain spaces: Mistral would read "${k.key}" as "${k.key.split(/[\s=]/)[0]}" with input. Use ${k.key.replace(/[\s=]+/g, '_')}`,
+            });
+          }
+        }
         if (line.indexOf('<%') < 0 || line.split('<%').length !== line.split('%>').length) return;
         if (!scopes.has(i)) {
           const c = exprContext(doc, yamlPath(n => lines[n] || '', i));

@@ -51,6 +51,18 @@ function inputSkeleton(spec) {
   return out;
 }
 
+// Name fields turn spaces into "_" while typing: Mistral cannot use names with spaces.
+function noSpaces(input) {
+  input.addEventListener('input', () => {
+    const v = input.value.replace(/[\s=]/g, '_');
+    if (v === input.value) return;
+    const p = input.selectionStart;
+    input.value = v;
+    input.setSelectionRange(p, p);
+  });
+  return input;
+}
+
 // Action docstring: summary always visible, the rest folded.
 function refDoc(doc) {
   if (!doc.summary) return [];
@@ -384,9 +396,9 @@ export class Designer {
   workflowInspector() {
     const wf = this.wf;
     const name = this.wfName;
-    const nameInput = h('input', { value: name, disabled: this.lockName });
+    const nameInput = noSpaces(h('input', { value: name, disabled: this.lockName, spellcheck: 'false' }));
     nameInput.addEventListener('change', () => {
-      const nn = nameInput.value.trim();
+      const nn = M.cleanName(nameInput.value);
       if (!nn || nn === name) return;
       const path = this.wfPath;
       const parent = path.length > 1 ? M.getAt(this.doc, path.slice(0, -1)) : this.doc;
@@ -411,7 +423,8 @@ export class Designer {
       sub: `${M.wfType(wf)} workflow · ${tasks} task${tasks === 1 ? '' : 's'}`,
       tabs: [
         { key: 'general', label: 'General', render: () => this.fs(
-          field('Name', nameInput, this.lockName ? 'rename by creating a new workflow' : null),
+          this.badNamesWarning(),
+          field('Name', nameInput, this.lockName ? 'rename by creating a new workflow' : 'no spaces'),
           this.textField('Description', wf, 'description'),
           h('div', { class: 'field-grid' }, field('Type', type), field('Tags', tags)),
           !this.editable ? null : h('div', { class: 'tip' }, icon('alert'), h('span', null, 'Drag tasks from the left palette, connect them with the colored ports, then click a task to configure it.'))) },
@@ -509,6 +522,30 @@ export class Designer {
     };
   }
 
+  badNamesWarning() {
+    const bad = Object.keys(this.wf.tasks || {}).filter(n => M.BAD_NAME_CHARS.test(n));
+    if (!bad.length) return null;
+    return h('div', { class: 'tr-warn' }, icon('alert'), h('span', null,
+      h('b', null, `${bad.length === 1 ? 'A task name has' : `${bad.length} task names have`} spaces. `),
+      `Transitions cannot reach ${bad.map(n => `"${n}"`).join(', ')}. `,
+      this.editable ? h('button', { type: 'button', class: 'link-btn', onclick: () => { for (const n of bad) this.renameTaskTo(n, M.cleanName(n)); this.graph.select(null); } }, 'Replace spaces with _') : null));
+  }
+
+  // Renames a task and the transitions to it. Returns false when the name is refused.
+  renameTaskTo(name, value) {
+    const wf = this.wf;
+    const nn = M.cleanName(value);
+    if (!nn || nn === name) return false;
+    if (wf.tasks[nn] || M.ENGINE_COMMANDS.includes(nn)) { toast(`"${nn}" is not available`, 'error'); return false; }
+    const pos = loadPositions(this.posKey());
+    if (pos[name]) { pos[nn] = pos[name]; delete pos[name]; savePositions(this.posKey(), pos); }
+    const p = this.graph.nodes.get(name);
+    if (p) this.graph.nodes.set(nn, p);
+    this.graph.selected = { type: 'node', id: nn };
+    this.mutate(() => M.renameTask(wf, name, nn));
+    return true;
+  }
+
   taskDatalistId() { return 'dl-tasks-' + this.graph.uid; }
 
   datalist() {
@@ -522,18 +559,12 @@ export class Designer {
     const actionsList = 'dl-actions-' + this.graph.uid;
     const wfList = 'dl-wfs-' + this.graph.uid;
 
-    const nameInput = h('input', { value: name });
-    nameInput.addEventListener('change', () => {
-      const nn = nameInput.value.trim();
-      if (!nn || nn === name) return;
-      if (wf.tasks[nn] || M.ENGINE_COMMANDS.includes(nn)) { toast(`"${nn}" is not available`, 'error'); nameInput.value = name; return; }
-      const pos = loadPositions(this.posKey());
-      if (pos[name]) { pos[nn] = pos[name]; delete pos[name]; savePositions(this.posKey(), pos); }
-      const p = this.graph.nodes.get(name);
-      if (p) this.graph.nodes.set(nn, p);
-      this.graph.selected = { type: 'node', id: nn };
-      this.mutate(() => M.renameTask(wf, name, nn));
-    });
+    const nameInput = noSpaces(h('input', { value: name, spellcheck: 'false' }));
+    nameInput.addEventListener('change', () => { if (!this.renameTaskTo(name, nameInput.value)) nameInput.value = name; });
+    const badName = M.BAD_NAME_CHARS.test(name)
+      ? h('div', { class: 'tr-warn' }, icon('alert'), h('span', null, h('b', null, 'Spaces break this task. '), `Transitions read "${name}" as task "${name.split(/[\s=]/)[0]}" with input. `,
+        this.editable ? h('button', { type: 'button', class: 'link-btn', onclick: () => this.renameTaskTo(name, M.cleanName(name)) }, `Rename to ${M.cleanName(name)}`) : null))
+      : null;
 
     const typeSel = h('select', null, [['action', 'Action'], ['workflow', 'Sub-workflow'], ['noop', 'No-op']].map(([v, l]) => h('option', { value: v, selected: v === kind }, l)));
     typeSel.addEventListener('change', () => this.mutate(() => {
@@ -551,7 +582,7 @@ export class Designer {
 
     const general = () => {
       const desc = h('div', { class: 'muted small ref-desc' });
-      const out = [h('div', { class: 'field-grid' }, field('Name', nameInput), field('Type', typeSel))];
+      const out = [badName, h('div', { class: 'field-grid' }, field('Name', nameInput, 'no spaces'), field('Type', typeSel))];
       if (kind === 'action') out.push(this.textField('Action', task, 'action', { list: actionsList, mono: true, rerender: true }), desc);
       if (kind === 'workflow') out.push(this.textField('Workflow', task, 'workflow', { list: wfList, mono: true, rerender: true }), desc);
       out.push(this.textField('Description', task, 'description'));
