@@ -78,8 +78,7 @@ export function testRunAction({ action, input = {}, params = [], taskName, task,
   };
   const useResult = (result, how) => {
     sample.mock(taskName, result);
-    const published = showPublish();
-    if (published) sample.mock(taskName, result, published);
+    showPublish();
     toast(`Previews now use this ${how} as the result of ${taskName}`, 'success', 3000);
   };
 

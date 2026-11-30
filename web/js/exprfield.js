@@ -3,7 +3,7 @@ import { h, icon, btn, modal, toast, errMsg, stateBadge, ago, shortId, debounce,
 import { api } from './api.js';
 import { parse, evaluate } from './yaql/yaql.js';
 import {
-  complete, lintValue, lintExpression, evaluateTemplate, sampleContext, hasExpression,
+  complete, lintValue, lintExpression, evaluateTemplate, evaluateDeep, sampleContext, hasExpression,
   loadDocs, getDocs, functionsList, methodsFor, loopVars, preview as previewText,
 } from './yaql/mistral.js';
 
@@ -26,8 +26,8 @@ export class SampleStore {
     this.emit();
   }
   // Uses a test-run (or typed) result as the result of a task, on top of the picked execution if any.
-  mock(taskName, result, published) {
-    this.mocks.set(taskName, { result, published });
+  mock(taskName, result) {
+    this.mocks.set(taskName, { result });
     this.applyMocks();
     this.emit();
   }
@@ -37,15 +37,33 @@ export class SampleStore {
     if (!this.sample) this.sample = { execution: { id: 'test-run', workflow_name: '', input: '{}', params: '{}', created_at: now }, tasks: [], synthetic: true };
     const s = this.sample;
     s.mocked = [...this.mocks.keys()];
-    for (const [taskName, { result, published }] of this.mocks) {
+    for (const [taskName, { result }] of this.mocks) {
       const t = s.tasks.filter(x => x.name === taskName).pop();
       const fields = { state: 'SUCCESS', state_info: null, result: JSON.stringify(result === undefined ? null : result) };
-      if (published) fields.published = JSON.stringify(published);
       if (t) Object.assign(t, fields);
       else s.tasks.push({ id: 'test-' + taskName, name: taskName, type: 'ACTION', published: '{}', created_at: now, updated_at: now, ...fields });
     }
   }
-  context(task, scope) { return sampleContext(this.sample, task, scope); }
+  // Tested tasks publish what their current definition says, so edits to publish show up at once.
+  publishMocks(scope) {
+    if (!this.mocks.size || !this.sample || !scope || !isObj(scope.specs)) return;
+    for (const name of this.mocks.keys()) {
+      const t = this.sample.tasks.filter(x => x.name === name).pop();
+      const spec = scope.specs[name];
+      if (!t || !isObj(spec)) continue;
+      const pub = isObj(spec.publish) ? spec.publish : {};
+      const c = sampleContext(this.sample, name, { where: 'publish', loop: [] });
+      const out = {};
+      for (const [k, v] of Object.entries(pub)) {
+        try { out[k] = evaluateDeep(v, c.data, c); } catch {}
+      }
+      t.published = JSON.stringify(out);
+    }
+  }
+  context(task, scope) {
+    this.publishMocks(scope);
+    return sampleContext(this.sample, task, scope);
+  }
   evalValue(str, task, scope) {
     const c = this.context(task, scope);
     return evaluateTemplate(str, c.data, c);

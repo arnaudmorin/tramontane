@@ -172,6 +172,7 @@ export function buildScope(wf, taskName, where = 'input') {
     vars, maybe, loop, where, listVars,
     task: taskName || null,
     tasks: Object.keys(tasks),
+    specs: tasks,
     inTask: !!taskName && where !== 'output',
   };
 }
