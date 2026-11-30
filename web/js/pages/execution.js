@@ -9,7 +9,7 @@ const ACTIVE = new Set(['RUNNING', 'RUNNING_DELAYED', 'WAITING', 'IDLE']);
 const EVENT_KIND = { 'on-success': 'success', 'on-error': 'error', 'on-complete': 'complete', 'on-skip': 'skip' };
 const TASK_FIELDS = 'id,name,state,state_info,type,runtime_context,created_at,updated_at,started_at,finished_at,workflow_execution_id,processed';
 
-export async function render({ main, id }) {
+export async function render({ main, id, query = {} }) {
   main.append(loading());
   let ex;
   try { ex = await api.get(`executions/${id}`); } catch (e) { clear(main).append(h('div', { class: 'page' }, errorBox(e))); return; }
@@ -22,6 +22,7 @@ export async function render({ main, id }) {
   let timer = null;
   let alive = true;
   let nodeCount = -1;
+  let failing = false;
 
   const graph = new GraphView({ trace: true, onSelect: sel => selectTask(sel && sel.type === 'node' ? sel.id : null) });
   const side = h('div', { class: 'side' });
@@ -319,7 +320,11 @@ export async function render({ main, id }) {
           else drawSide(tasks.find(t => t.id === selectedTask));
         } else drawTab();
       }
-    } catch (e) { toast(errMsg(e), 'error'); }
+      failing = false;
+    } catch (e) {
+      if (!failing) toast(`Refresh failed: ${errMsg(e)}`, 'error');
+      failing = true;
+    }
     schedule();
   }
 
@@ -333,6 +338,10 @@ export async function render({ main, id }) {
   try { await loadTasks(); } catch (e) { toast(errMsg(e), 'error'); }
   api.get(`workflows/${ex.workflow_id}`).then(w => api.toJSON(w.definition)).then(d => { wfDoc = d; if (view === 'definition') drawGraph(true); }).catch(() => {});
   drawTab();
+  if (query.task && tasks.some(t => t.id === query.task)) {
+    graph.select({ type: 'node', id: query.task });
+    requestAnimationFrame(() => graph.centerOn(query.task));
+  }
   schedule();
   return () => { alive = false; clearTimeout(timer); };
 }

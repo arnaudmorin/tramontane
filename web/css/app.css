@@ -548,3 +548,9 @@ textarea.yaml-ta { min-height: 320px; }
 .tr-fake { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
 .tr-fake summary { cursor: pointer; color: var(--accent); font-size: 12.5px; }
 .tr-fake[open] > * + * { margin-top: 6px; }
+.list-search { width: 280px; max-width: 100%; }
+.bulk-bar { padding: 6px 10px; border-radius: 8px; background: var(--accent-soft); font-size: 13px; }
+.bulk-bar[hidden] { display: none; }
+.table td.check, .table th.check { width: 28px; padding-right: 0; }
+.cell-wide { max-width: 420px; }
+select.sm { height: 30px; font-size: 12.5px; padding: 0 6px; }

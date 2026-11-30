@@ -19,6 +19,7 @@ const NAV = [
   ['#/actions', 'Actions', 'bolt'],
   ['Runtime'],
   ['#/executions', 'Executions', 'play'],
+  ['#/tasks', 'Tasks', 'layers'],
   ['#/action-executions', 'Action executions', 'list'],
   ['#/cron-triggers', 'Cron triggers', 'clock'],
   ['#/environments', 'Environments', 'globe'],
@@ -36,9 +37,15 @@ const ROUTES = [
   [/^\/executions\/(?<id>[^/]+)$/, execution.render],
   [/^\/actions$/, actions.renderList],
   [/^\/actions\/(?<id>[^/]+)$/, actions.renderDetail],
+  [/^\/tasks$/, misc.renderTasks],
+  [/^\/tasks\/(?<id>[^/]+)$/, misc.renderTask],
   [/^\/action-executions$/, misc.renderActionExecutions],
+  [/^\/action-executions\/(?<id>[^/]+)$/, misc.renderActionExecution],
   [/^\/cron-triggers$/, misc.renderCronTriggers],
+  [/^\/cron-triggers\/(?<name>[^/]+)$/, misc.renderCronTrigger],
   [/^\/environments$/, misc.renderEnvironments],
+  [/^\/environments\/new$/, p => misc.renderEnvironment({ ...p, isNew: true })],
+  [/^\/environments\/(?<name>[^/]+)$/, misc.renderEnvironment],
 ];
 
 let cleanup = null;

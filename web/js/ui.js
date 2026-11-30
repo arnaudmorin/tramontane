@@ -248,7 +248,7 @@ export function table(columns, rows, { onRow, empty = 'Nothing here yet' } = {})
   if (!rows.length) tbody.append(h('tr', null, h('td', { class: 'empty', colspan: columns.length }, empty)));
   for (const r of rows) {
     const tr = h('tr', { class: onRow ? 'clickable' : '' });
-    if (onRow) tr.addEventListener('click', e => { if (!e.target.closest('button, a')) onRow(r, e); });
+    if (onRow) tr.addEventListener('click', e => { if (!e.target.closest('button, a, input, label, select')) onRow(r, e); });
     for (const c of columns) tr.append(h('td', { class: c.cls || '' }, c.render ? c.render(r) : (r[c.key] ?? '—')));
     tbody.append(tr);
   }

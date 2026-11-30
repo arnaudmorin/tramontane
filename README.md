@@ -22,8 +22,9 @@ Features:
   rerun or skip failed tasks, and run again with the same input.
 - **Run dialog** with a form built from the workflow input, plus environment
   and params.
-- Workbooks, ad-hoc actions (run or create), action executions, cron
-  triggers and environments.
+- Workbooks, ad-hoc actions (run or create), and lists with server-side
+  search, filters and paging for tasks, action executions, cron triggers
+  and environments.
 - Dashboard with 24h activity, light and dark themes.
 
 ## Run with docker compose
