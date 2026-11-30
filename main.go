@@ -121,7 +121,7 @@ func main() {
 		Handler:           logRequests(secureHeaders(csrfProtect(mux))),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-	log.Printf("mistral-ui listening on %s (auth=%s, mistral=%s)", cfg.Listen, cfg.AuthMode, cfg.MistralURL)
+	log.Printf("tramontane listening on %s (auth=%s, mistral=%s)", cfg.Listen, cfg.AuthMode, cfg.MistralURL)
 	log.Fatal(srv.ListenAndServe())
 }
 

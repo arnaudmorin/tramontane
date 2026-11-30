@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	sessionCookie = "mistral_ui_session"
+	sessionCookie = "tramontane_session"
 	maxSessions   = 10000
 )
 

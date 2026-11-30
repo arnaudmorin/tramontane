@@ -8,7 +8,7 @@ import { buildScope, loadDocs } from './yaql/mistral.js';
 import { InspectorPanel } from './inspector.js';
 import { testRunAction } from './testrun.js';
 
-const STORE = 'mistral-ui:pos:';
+const STORE = 'tramontane:pos:';
 let actionCache = null;
 let workflowCache = null;
 
@@ -25,7 +25,7 @@ export async function loadWorkflowNames() {
 export function invalidateCaches() { actionCache = null; workflowCache = null; }
 
 function loadPositions(key) {
-  try { return JSON.parse(localStorage.getItem(STORE + key) || '{}'); } catch { return {}; }
+  try { return JSON.parse(localStorage.getItem(STORE + key) || localStorage.getItem('mistral-ui:pos:' + key) || '{}'); } catch { return {}; }
 }
 
 function savePositions(key, pos) {

@@ -1,6 +1,6 @@
-# Mistral UI
+# Tramontane
 
-A standalone web UI for [OpenStack Mistral](https://opendev.org/openstack/mistral),
+Tramontane is a standalone web UI for [OpenStack Mistral](https://opendev.org/openstack/mistral),
 written in Go. A single static binary serves the frontend and proxies the
 Mistral v2 API. No Node.js toolchain is needed: the frontend is plain ES
 modules embedded in the binary.
@@ -52,8 +52,8 @@ Then open <http://localhost:8080>.
 ## Run without docker
 
 ```sh
-go build -o mistral-ui .
-MISTRAL_URL=http://127.0.0.1:8989 ./mistral-ui
+go build -o tramontane .
+MISTRAL_URL=http://127.0.0.1:8989 ./tramontane
 ```
 
 ## Configuration

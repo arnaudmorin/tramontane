@@ -150,7 +150,7 @@ function loginPage(cfg) {
   };
   const submitBtn = h('button', { class: 'primary', type: 'submit', style: { justifyContent: 'center' } }, 'Sign in');
   main.append(h('form', { class: 'card login', onsubmit: submit },
-    h('div', { class: 'row' }, h('img', { src: '/img/logo.svg' }), h('div', null, h('h1', null, 'Mistral'), h('div', { class: 'muted small' }, 'Sign in with your OpenStack credentials'))),
+    h('div', { class: 'row' }, h('img', { src: '/img/logo.svg' }), h('div', null, h('h1', null, 'Tramontane'), h('div', { class: 'muted small' }, 'Mistral workflows. Sign in with your OpenStack credentials'))),
     h('label', { class: 'field' }, 'Username', f.username),
     h('label', { class: 'field' }, 'Password', f.password),
     h('label', { class: 'field' }, 'Project', f.project),

@@ -1,4 +1,4 @@
-module github.com/openstack/mistral-ui
+module tramontane
 
 go 1.22
 

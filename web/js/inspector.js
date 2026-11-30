@@ -1,7 +1,7 @@
 // Inspector docked on the right of the designer, with tabs and a resizable width.
 import { h, icon } from './ui.js';
 
-const STORE = 'mistral-ui:inspector';
+const STORE = 'tramontane:inspector';
 
 function load() {
   try { return JSON.parse(localStorage.getItem(STORE) || '{}'); } catch { return {}; }

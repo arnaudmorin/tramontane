@@ -41,10 +41,10 @@ func TestCSRFAndHeaders(t *testing.T) {
 	if w := do(h, "POST", "/api/workflows", "x", nil); w.Code != http.StatusForbidden {
 		t.Fatalf("write without header: %d", w.Code)
 	}
-	if w := do(h, "POST", "/api/workflows", "x", map[string]string{csrfHeader: "mistral-ui", "Origin": "http://evil.example"}); w.Code != http.StatusForbidden {
+	if w := do(h, "POST", "/api/workflows", "x", map[string]string{csrfHeader: "tramontane", "Origin": "http://evil.example"}); w.Code != http.StatusForbidden {
 		t.Fatalf("cross origin write: %d", w.Code)
 	}
-	w := do(h, "POST", "/api/workflows", "x", map[string]string{csrfHeader: "mistral-ui", "Origin": "http://example.com", "Cookie": "a=b", "Authorization": "Basic x"})
+	w := do(h, "POST", "/api/workflows", "x", map[string]string{csrfHeader: "tramontane", "Origin": "http://example.com", "Cookie": "a=b", "Authorization": "Basic x"})
 	if w.Code != http.StatusOK {
 		t.Fatalf("same origin write: %d", w.Code)
 	}
@@ -71,12 +71,12 @@ func TestKeystoneSessionRequired(t *testing.T) {
 	a, h := newTestServer(t, "keystone", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 	})
-	csrf := map[string]string{csrfHeader: "mistral-ui"}
+	csrf := map[string]string{csrfHeader: "tramontane"}
 	if w := do(h, "POST", "/ui/yaml2json", "a: 1", csrf); w.Code != http.StatusUnauthorized {
 		t.Fatalf("yaml2json without session: %d", w.Code)
 	}
 	a.sessions["sid"] = &Session{Token: "tok", Expires: time.Now().Add(time.Hour), MistralURL: a.cfg.MistralURL}
-	withCookie := map[string]string{csrfHeader: "mistral-ui", "Cookie": sessionCookie + "=sid"}
+	withCookie := map[string]string{csrfHeader: "tramontane", "Cookie": sessionCookie + "=sid"}
 	if w := do(h, "POST", "/ui/yaml2json", "a: 1", withCookie); w.Code != http.StatusOK {
 		t.Fatalf("yaml2json with session: %d", w.Code)
 	}

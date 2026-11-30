@@ -1,4 +1,4 @@
-# Mistral UI.
+# Tramontane, a web UI for Mistral.
 #
 #   UI only, pointing to an existing Mistral API:
 #     MISTRAL_URL=http://mistral.example.org:8989 docker compose up -d
@@ -9,7 +9,7 @@
 # Then open http://localhost:8080
 
 x-mistral: &mistral
-  image: mistral-ui/mistral:local
+  image: tramontane/mistral:local
   build:
     context: ${MISTRAL_SRC:-../mistral}
     dockerfile_inline: |
@@ -26,7 +26,7 @@ x-mistral: &mistral
 services:
   ui:
     build: .
-    image: mistral-ui:local
+    image: tramontane:local
     ports:
       - "${UI_PORT:-8080}:8080"
     environment:
