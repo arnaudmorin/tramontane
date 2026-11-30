@@ -3,7 +3,7 @@ import { api, yamlSnippet } from './api.js';
 import { GraphView, legend } from './graph.js';
 import * as M from './wfmodel.js';
 import { kvEditor, inputListEditor, section, parseSpec, parseActionRef, workflowVariables, parseDoc, docText } from './kveditor.js';
-import { SampleStore, sampleButton, exprField, exprInline, statusLine, conditionBuilder, parseCondition, loopEditor, pickFromResult } from './exprfield.js';
+import { SampleStore, sampleButton, exprField, exprInline, statusLine, conditionBuilder, parseCondition, negateCondition, loopEditor, pickFromResult } from './exprfield.js';
 import { buildScope, loadDocs } from './yaql/mistral.js';
 import { InspectorPanel } from './inspector.js';
 import { testRunAction } from './testrun.js';
@@ -449,26 +449,62 @@ export class Designer {
       return { kind: 'edge', key: 'e:' + id, title: 'Requirement', sub: `${info.target} → ${info.source}`, actions: [del],
         body: [h('div', { class: 'ins-body' }, h('div', { class: 'muted' }, `"${info.source}" requires "${info.target}" to complete first.`))] };
     }
-    const clauseSel = h('select', null, M.CLAUSES.map(c => h('option', { value: c, selected: c === info.clause }, c)));
+    const VERB = { 'on-success': 'succeeds', 'on-error': 'fails', 'on-complete': 'finishes', 'on-skip': 'is skipped' };
+    const clauseSel = h('select', { class: 'tr-clause', disabled: !this.editable }, M.CLAUSES.map(c => h('option', { value: c, selected: c === info.clause, title: c }, VERB[c] || c)));
     clauseSel.addEventListener('change', () => {
       let newId;
       this.mutate(() => { newId = M.updateEdge(wf, id, { clause: clauseSel.value }); });
       this.graph.select({ type: 'edge', id: newId });
     });
-    const target = h('input', { value: info.raw, style: { fontFamily: 'var(--mono)', fontSize: '12.5px' }, list: this.taskDatalistId() });
+    const target = h('input', { value: info.raw, class: 'mono tr-target', list: this.taskDatalistId(), disabled: !this.editable, title: 'Next task, or fail / succeed / pause' });
     target.addEventListener('change', () => this.mutate(() => M.updateEdge(wf, id, { raw: target.value.trim() }), { rerenderInspector: false }));
-    const cond = this.conditionField('Condition', info.condition || '', v => this.mutate(() => M.updateEdge(wf, id, { condition: v.trim() }), { rerenderInspector: false }),
-      this.exprCtx(info.source, 'transition'), 'empty = always taken');
+    let cur = info.condition || '';
+    const otherwise = h('div', { class: 'tr-else' });
+    const norm = c => String(c || '').replace(/\s+/g, ' ').trim();
+    const drawElse = () => {
+      otherwise.replaceChildren();
+      const neg = negateCondition(cur);
+      if (!neg) return;
+      const entries = M.clauseEntries(wf.tasks[info.source][info.clause]);
+      const found = entries.findIndex((e, j) => j !== info.index && norm(e.condition) === norm(neg));
+      if (found >= 0) {
+        otherwise.append(icon('branch'), h('span', null, 'Otherwise, go to '),
+          h('a', { href: '#', class: 'mono', onclick: e => { e.preventDefault(); this.graph.select({ type: 'edge', id: `${info.source}|${info.clause}|${found}` }); } }, M.parseTarget(entries[found].raw).name));
+        return;
+      }
+      if (!this.editable) return;
+      const names = Object.keys(wf.tasks || {}).filter(n => n !== info.source && n !== M.parseTarget(info.raw).name);
+      const sel = h('select', { class: 'tr-else-sel' }, h('option', { value: '' }, 'Otherwise, go to…'),
+        names.length ? h('optgroup', { label: 'Tasks' }, names.map(n => h('option', { value: n }, n))) : null,
+        h('optgroup', { label: 'Or' }, [['fail', 'fail the workflow'], ['succeed', 'end the workflow successfully'], ['pause', 'pause the workflow']].map(([v, l]) => h('option', { value: v }, l))));
+      sel.addEventListener('change', () => {
+        if (!sel.value) return;
+        const at = info.index + 1;
+        this.mutate(() => {
+          const task = wf.tasks[info.source];
+          const list = M.clauseEntries(task[info.clause]);
+          list.splice(at, 0, { raw: sel.value, condition: neg });
+          M.setClauseEntries(task, info.clause, list);
+        });
+        toast(`Added: when the condition is false, go to ${sel.value}`, 'success', 3000);
+        this.graph.select({ type: 'edge', id: `${info.source}|${info.clause}|${at}` });
+      });
+      otherwise.append(icon('branch'), sel);
+    };
+    const cond = this.conditionField('Only if', cur, v => { cur = v; this.mutate(() => M.updateEdge(wf, id, { condition: v.trim() }), { rerenderInspector: false }); drawElse(); },
+      this.exprCtx(info.source, 'transition'), 'leave empty to always go', true, { suggest: true });
+    drawElse();
     return {
       kind: 'edge',
       key: 'e:' + id,
       title: 'Transition',
-      sub: `${info.source} —${info.clause}→ ${M.parseTarget(info.raw).name}`,
+      sub: `${info.source} → ${M.parseTarget(info.raw).name}`,
       actions: [btn('', () => this.graph.select({ type: 'node', id: info.source }), { icon: 'link', iconOnly: true, cls: 'ghost sm', title: `Open ${info.source}` }), del],
       body: [this.fs(
-        h('div', { class: 'field-grid' }, field('Trigger', clauseSel), field('Next task', target)),
+        h('div', { class: 'tr-sentence' }, h('span', null, 'When'), h('b', { class: 'mono' }, info.source), clauseSel, h('span', null, 'go to'), target),
         cond,
-        h('div', { class: 'muted small' }, 'Order matters: transitions are evaluated in order on the source task.'),
+        otherwise,
+        h('div', { class: 'muted small' }, `Every transition of ${info.source} whose condition is true is taken, not only the first one.`),
         this.datalist())],
     };
   }
@@ -778,7 +814,7 @@ export class Designer {
   }
 
   // Condition with a builder / expression switch.
-  conditionField(label, value, onChange, ctx, hint, preferBuilder = true) {
+  conditionField(label, value, onChange, ctx, hint, preferBuilder = true, { suggest = false } = {}) {
     let cur = value;
     const parsed = parseCondition(cur);
     let useBuilder = preferBuilder && !!parsed && (cur === '' || parsed.rows.length > 0);
@@ -788,7 +824,7 @@ export class Designer {
     const draw = () => {
       holder.replaceChildren();
       seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', (b.dataset.k === 'b') === useBuilder));
-      if (useBuilder) holder.append(conditionBuilder({ value: cur, ctx, disabled: !this.editable, onChange: set }).el);
+      if (useBuilder) holder.append(conditionBuilder({ value: cur, ctx, disabled: !this.editable, onChange: set, suggest }).el);
       else holder.append(exprField({ label: '', value: cur, ctx, mode: 'condition', placeholder: '<% $.status = \'ok\' %>', disabled: !this.editable, onChange: v => { set(v); } }));
     };
     for (const [k, l] of [['b', 'Builder'], ['e', 'Expression']]) {

@@ -403,12 +403,23 @@ export function dataTree(value, { base = '$', onPick, open = 1, label }) {
 
 // ------------------------------------------------------------- condition builder
 
-export const COND_OPS = [
-  ['=', 'equals'], ['!=', 'is not'], ['>', '>'], ['>=', '≥'], ['<', '<'], ['<=', '≤'],
-  ['in', 'is one of'], ['contains', 'contains'], ['=~', 'matches regex'],
-  ['true', 'is true / not empty'], ['false', 'is false / empty'], ['null', 'is null'], ['notnull', 'is not null'],
-];
-const UNARY_OPS = new Set(['true', 'false', 'null', 'notnull']);
+// Operators by type of the left value. Unary ones take no right value.
+const OPS = {
+  any: [['=', 'equals'], ['!=', 'is not'], ['>', 'is greater than'], ['>=', 'is at least'], ['<', 'is less than'], ['<=', 'is at most'],
+    ['in', 'is one of'], ['contains', 'contains'], ['=~', 'matches regex'], ['notempty', 'has items'], ['empty', 'is empty'],
+    ['true', 'is true / not empty'], ['false', 'is false / empty'], ['null', 'is null'], ['notnull', 'is not null']],
+  list: [['notempty', 'has items'], ['empty', 'is empty'], ['lengt', 'has more items than'], ['lenlt', 'has fewer items than'],
+    ['contains', 'contains'], ['null', 'is null'], ['notnull', 'is not null']],
+  dict: [['notempty', 'is not empty'], ['empty', 'is empty'], ['contains', 'has the key'], ['null', 'is null'], ['notnull', 'is not null']],
+  string: [['=', 'equals'], ['!=', 'is not'], ['contains', 'contains'], ['starts', 'starts with'], ['ends', 'ends with'], ['=~', 'matches regex'],
+    ['in', 'is one of'], ['true', 'is not empty'], ['false', 'is empty'], ['null', 'is null'], ['notnull', 'is not null']],
+  number: [['=', 'equals'], ['!=', 'is not'], ['>', 'is greater than'], ['>=', 'is at least'], ['<', 'is less than'], ['<=', 'is at most'],
+    ['in', 'is one of'], ['null', 'is null'], ['notnull', 'is not null']],
+  boolean: [['true', 'is true'], ['false', 'is false'], ['null', 'is null']],
+  null: [['null', 'is null'], ['notnull', 'is not null'], ['=', 'equals']],
+};
+export const COND_OPS = OPS.any;
+const UNARY_OPS = new Set(['true', 'false', 'null', 'notnull', 'notempty', 'empty']);
 
 function rightLiteral(text) {
   const t = text.trim();
@@ -418,21 +429,38 @@ function rightLiteral(text) {
   return `'${t.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
 }
 
+function rowExpr(r) {
+  const L = r.left.trim();
+  switch (r.op) {
+    case 'true': return L;
+    case 'false': return `not ${L}`;
+    case 'null': return `${L} = null`;
+    case 'notnull': return `${L} != null`;
+    case 'notempty': return `${L}.len() > 0`;
+    case 'empty': return `${L}.len() = 0`;
+    case 'lengt': return `${L}.len() > ${rightLiteral(r.right)}`;
+    case 'lenlt': return `${L}.len() < ${rightLiteral(r.right)}`;
+    case 'starts': return `${L}.startsWith(${rightLiteral(r.right)})`;
+    case 'ends': return `${L}.endsWith(${rightLiteral(r.right)})`;
+    case 'contains': return `${rightLiteral(r.right)} in ${L}`;
+    default: return `${L} ${r.op} ${rightLiteral(r.right)}`;
+  }
+}
+
 export function buildCondition({ join, rows }) {
-  const parts = rows.filter(r => r.left.trim()).map(r => {
-    const L = r.left.trim();
-    switch (r.op) {
-      case 'true': return L;
-      case 'false': return `not ${L}`;
-      case 'null': return `${L} = null`;
-      case 'notnull': return `${L} != null`;
-      case 'contains': return `${rightLiteral(r.right)} in ${L}`;
-      default: return `${L} ${r.op} ${rightLiteral(r.right)}`;
-    }
-  });
+  const parts = rows.filter(r => r.left.trim()).map(rowExpr);
   if (!parts.length) return '';
   const wrap = p => (join === 'or' && / and /.test(p) ? `(${p})` : p);
   return `<% ${parts.map(wrap).join(` ${join} `)} %>`;
+}
+
+// "<% not (x) %>" for "<% x %>", used for "otherwise" branches.
+export function negateCondition(str) {
+  const m = /^\s*<%([\s\S]*)%>\s*$/.exec(String(str || ''));
+  if (!m) return '';
+  const body = m[1].trim();
+  const inner = /^not \(([\s\S]*)\)$/.exec(body);
+  return inner ? `<% ${inner[1]} %>` : `<% not (${body}) %>`;
 }
 
 export function parseCondition(str) {
@@ -445,6 +473,8 @@ export function parseCondition(str) {
   try { ast = parse(body.trim()); } catch { return null; }
   const off = body.length - body.trimStart().length;
   const text = n => body.slice(n.pos + off, n.end + off).trim();
+  const unq = R => (/^'[^'\\]*'$/.test(R) ? R.slice(1, -1) : R);
+  const method = (n, name, nargs) => n && n.t === 'bin' && n.op === '.' && n.r.t === 'call' && n.r.name === name && n.r.args.length === nargs;
   const terms = [];
   let join = null;
   const flat = n => {
@@ -460,8 +490,20 @@ export function parseCondition(str) {
     const n = n0.t === 'wrap' ? n0.e : n0;
     if (n.t === 'bin' && ['=', '!=', '>', '>=', '<', '<=', 'in', '=~'].includes(n.op)) {
       const R = text(n.r);
+      if (method(n.l, 'len', 0)) {
+        const L = text(n.l.l);
+        if (n.op === '>' && R === '0') { rows.push({ left: L, op: 'notempty', right: '' }); continue; }
+        if (n.op === '=' && R === '0') { rows.push({ left: L, op: 'empty', right: '' }); continue; }
+        if (n.op === '>') { rows.push({ left: L, op: 'lengt', right: R }); continue; }
+        if (n.op === '<') { rows.push({ left: L, op: 'lenlt', right: R }); continue; }
+      }
       if ((n.op === '=' || n.op === '!=') && R === 'null') { rows.push({ left: text(n.l), op: n.op === '=' ? 'null' : 'notnull', right: '' }); continue; }
-      rows.push({ left: text(n.l), op: n.op, right: /^'[^'\\]*'$/.test(R) ? R.slice(1, -1) : R });
+      if (n.op === 'in' && n.l.t === 'const' && n.r.t !== 'list') { rows.push({ left: R, op: 'contains', right: unq(text(n.l)) }); continue; }
+      rows.push({ left: text(n.l), op: n.op, right: unq(R) });
+      continue;
+    }
+    if (method(n, 'startsWith', 1) || method(n, 'endsWith', 1)) {
+      rows.push({ left: text(n.l), op: n.r.name === 'startsWith' ? 'starts' : 'ends', right: unq(text(n.r.args[0])) });
       continue;
     }
     if (n.t === 'un' && n.op === 'not') { rows.push({ left: text(n.e), op: 'false', right: '' }); continue; }
@@ -472,37 +514,164 @@ export function parseCondition(str) {
   return { join: join || 'and', rows };
 }
 
-export function conditionBuilder({ value, ctx, onChange, disabled = false }) {
+// Values a condition can test: variables in scope, and the task's own result and error.
+function conditionSubjects(ctx) {
+  const scope = ctx.scope();
+  const out = [];
+  const store = ctx.sample;
+  const val = expr => {
+    if (!store || !store.sample) return { ok: false };
+    try { return { ok: true, v: store.evalExpr(expr, ctx.task, scope) }; } catch { return { ok: false }; }
+  };
+  const push = (expr, label, detail, own) => out.push({ expr, label, detail, own, ...val(expr) });
+  if (ctx.task && scope.inTask) {
+    const own = isObj(scope.specs) && isObj(scope.specs[ctx.task]) ? scope.specs[ctx.task] : {};
+    for (const k of isObj(own.publish) ? Object.keys(own.publish) : []) push(`$.${k}`, k, `published by ${ctx.task}`, true);
+    push('task().result', 'result', `result of ${ctx.task}`, true);
+    const res = val('task().result');
+    if (res.ok && isObj(res.v)) for (const k of Object.keys(res.v).slice(0, 12)) push(`task().result.${k}`, `result.${k}`, `field of the result`, true);
+    if (scope.where === 'transition') push('task().state_info', 'error message', `why ${ctx.task} failed`, true);
+  }
+  for (const [name, info] of scope.vars) {
+    if (out.some(o => o.expr === `$.${name}`)) continue;
+    push(`$.${name}`, name, info.detail || info.source, false);
+  }
+  return out;
+}
+
+function kindOf(subject, left, scope) {
+  if (subject && subject.ok) {
+    const v = subject.v;
+    if (Array.isArray(v)) return 'list';
+    if (v === null || v === undefined) return 'null';
+    if (typeof v === 'boolean') return 'boolean';
+    if (typeof v === 'number') return 'number';
+    if (typeof v === 'string') return 'string';
+    if (isObj(v)) return 'dict';
+  }
+  const m = /^\$\.(\w+)$/.exec(left.trim());
+  if (m && scope.listVars && scope.listVars.has(m[1])) return 'list';
+  if (/\.len\(\)$|\.count\(\)$/.test(left.trim())) return 'number';
+  if (left.trim() === 'task().state_info') return 'string';
+  return 'any';
+}
+
+function describe(v) {
+  if (Array.isArray(v)) return `${v.length} item${v.length === 1 ? '' : 's'}`;
+  if (isObj(v)) return `${Object.keys(v).length} key${Object.keys(v).length === 1 ? '' : 's'}`;
+  return previewText(v, 30);
+}
+
+// Builds "all/any of these are true" conditions row by row.
+// opts.suggest: show one-click conditions from what is available when empty.
+export function conditionBuilder({ value, ctx, onChange, disabled = false, suggest = false }) {
   let model = parseCondition(value);
   const el = h('div', { class: 'cond' });
   const emit = () => onChange(buildCondition(model));
+  const subjects = () => { try { return conditionSubjects(ctx); } catch { return []; } };
+
+  const addRow = (row, focus) => {
+    model.rows.push(row);
+    emit();
+    draw();
+    if (focus) { const ins = el.querySelectorAll('.cond-left'); if (ins.length) ins[ins.length - 1].focus(); }
+  };
+
   const draw = () => {
     el.replaceChildren();
     if (!model) {
       el.append(h('div', { class: 'muted small' }, 'This condition is too complex for the builder. Edit it as an expression.'));
       return;
     }
+    const subs = subjects();
+    const scope = ctx.scope();
     const joinSel = h('select', { class: 'cond-join', disabled }, h('option', { value: 'and', selected: model.join === 'and' }, 'all of these are true'), h('option', { value: 'or', selected: model.join === 'or' }, 'any of these is true'));
     joinSel.addEventListener('change', () => { model.join = joinSel.value; emit(); });
-    if (model.rows.length > 1) el.append(h('div', { class: 'cond-head' }, 'Continue when ', joinSel));
-    if (!model.rows.length) el.append(h('div', { class: 'muted small' }, 'No condition: the transition is always taken.'));
+    if (model.rows.length > 1) el.append(h('div', { class: 'cond-head' }, 'Only when ', joinSel));
+    if (!model.rows.length) el.append(h('div', { class: 'muted small' }, 'No condition: always taken.'));
     model.rows.forEach((r, i) => {
-      const left = h('input', { value: r.left, placeholder: '$.variable', disabled, class: 'cond-left' });
-      const op = h('select', { disabled, class: 'cond-op' }, COND_OPS.map(([v, l]) => h('option', { value: v, selected: v === r.op }, l)));
+      const subject = () => subs.find(s => s.expr === r.left.trim()) || (r.left.trim() && ctx.sample && ctx.sample.sample ? (() => { try { return { ok: true, v: ctx.sample.evalExpr(r.left, ctx.task, scope) }; } catch { return { ok: false }; } })() : null);
+      const left = h('input', { value: r.left, placeholder: 'pick a value…', disabled, class: 'cond-left' });
+      const pickBtn = h('button', { type: 'button', class: 'ghost sm icon-only cond-pick-btn', title: 'Pick a value', disabled }, icon('chevron'));
+      const op = h('select', { disabled, class: 'cond-op' });
       const right = h('input', { value: r.right, placeholder: 'value', disabled, class: 'cond-right' });
-      right.style.visibility = UNARY_OPS.has(r.op) ? 'hidden' : '';
+      const live = h('div', { class: 'cond-live' });
       const status = h('div', { class: 'expr-status' });
+      const pick = h('div', { class: 'cond-pick', hidden: true });
+
+      const fillOps = () => {
+        const kind = kindOf(subject(), r.left, scope);
+        let ops = OPS[kind] || OPS.any;
+        if (!ops.some(([v]) => v === r.op)) {
+          const def = ops[0][0];
+          const keep = OPS.any.find(([v]) => v === r.op);
+          if (r.left.trim() && keep && kind === 'any') ops = [...ops];
+          else if (keep && r.op !== '=') ops = [...ops, keep];
+          else r.op = def;
+        }
+        op.replaceChildren(...ops.map(([v, l]) => h('option', { value: v, selected: v === r.op }, l)));
+        right.style.visibility = UNARY_OPS.has(r.op) ? 'hidden' : '';
+        right.placeholder = r.op === 'lengt' || r.op === 'lenlt' ? 'number' : r.op === 'in' ? "['a', 'b']" : r.op === '=~' ? 'regex' : 'value';
+      };
+      const drawLive = () => {
+        live.replaceChildren();
+        if (!r.left.trim() || !ctx.sample || !ctx.sample.sample) return;
+        const s = subject();
+        let res;
+        try { res = ctx.sample.evalExpr(rowExpr(r), ctx.task, scope); } catch (e) { live.append(h('span', { class: 'cond-res err' }, errMsg(e))); return; }
+        live.append(h('span', { class: 'cond-res ' + (res ? 'yes' : 'no') }, res ? '✓ true' : '✗ false'),
+          s && s.ok ? h('span', { class: 'muted' }, ` · ${r.left.trim()} = ${describe(s.v)}`) : null);
+      };
+      const choose = s => {
+        r.left = s.expr; left.value = s.expr; pick.hidden = true;
+        fillOps(); emit(); drawLive();
+        if (!UNARY_OPS.has(r.op)) right.focus();
+      };
+      const drawPick = () => {
+        pick.replaceChildren();
+        if (!subs.length) { pick.append(h('div', { class: 'muted small cond-pick-empty' }, 'No variable available yet: publish one from an earlier task, or type an expression.')); return; }
+        let lastGroup = null;
+        for (const s of subs) {
+          const group = s.own ? `From ${ctx.task}` : 'Variables';
+          if (group !== lastGroup) { pick.append(h('div', { class: 'cond-pick-group' }, group)); lastGroup = group; }
+          pick.append(h('button', { type: 'button', class: 'cond-pick-item', onmousedown: e => e.preventDefault(), onclick: () => choose(s) },
+            h('span', { class: 'mono' }, s.label), h('span', { class: 'muted small' }, s.detail),
+            s.ok ? h('span', { class: 'cond-pick-val mono' }, describe(s.v)) : null));
+        }
+      };
+      pickBtn.addEventListener('click', () => { pick.hidden = !pick.hidden; if (!pick.hidden) drawPick(); });
+      left.addEventListener('focus', () => { if (!left.value.trim()) { drawPick(); pick.hidden = false; } });
+      left.addEventListener('input', () => { if (left.value.trim()) pick.hidden = true; });
+      left.addEventListener('blur', () => setTimeout(() => { if (!el.contains(document.activeElement)) pick.hidden = true; }, 150));
       attachExpr(left, { ...ctx, bare: true, onState: s => statusLine(status, s, d => applyFix(left, d)) });
-      left.addEventListener('change', () => { r.left = left.value; emit(); });
-      op.addEventListener('change', () => { r.op = op.value; right.style.visibility = UNARY_OPS.has(r.op) ? 'hidden' : ''; emit(); });
-      right.addEventListener('change', () => { r.right = right.value; emit(); });
-      el.append(h('div', { class: 'cond-row' }, left, op, right,
-        disabled ? h('span') : h('button', { type: 'button', class: 'ghost sm icon-only', title: 'Remove', onclick: () => { model.rows.splice(i, 1); emit(); draw(); } }, icon('x'))), status);
+      left.addEventListener('change', () => { r.left = left.value; fillOps(); emit(); drawLive(); });
+      op.addEventListener('change', () => { r.op = op.value; fillOps(); emit(); drawLive(); if (!UNARY_OPS.has(r.op)) right.focus(); });
+      right.addEventListener('change', () => { r.right = right.value; emit(); drawLive(); });
+      fillOps();
+      drawLive();
+      el.append(h('div', { class: 'cond-row' }, h('div', { class: 'cond-leftwrap' }, left, pickBtn), op, right,
+        disabled ? h('span') : h('button', { type: 'button', class: 'ghost sm icon-only', title: 'Remove', onclick: () => { model.rows.splice(i, 1); emit(); draw(); } }, icon('x'))),
+      pick, status, live);
     });
-    if (!disabled) {
-      el.append(h('div', { class: 'row' },
-        h('button', { type: 'button', class: 'ghost sm kv-add', onclick: () => { model.rows.push({ left: '', op: '=', right: '' }); draw(); const ins = el.querySelectorAll('.cond-left'); if (ins.length) ins[ins.length - 1].focus(); } }, icon('plus'), 'Add condition'),
-        model.rows.some(r => !UNARY_OPS.has(r.op)) ? h('span', { class: 'muted small' }, 'Text values are quoted for you.') : null));
+    if (disabled) return;
+    const foot = h('div', { class: 'row wrap' },
+      h('button', { type: 'button', class: 'ghost sm kv-add', onclick: () => addRow({ left: '', op: '=', right: '' }, true) }, icon('plus'), model.rows.length ? 'And another condition' : 'Add a condition'),
+      model.rows.some(r => !UNARY_OPS.has(r.op)) ? h('span', { class: 'muted small' }, 'Text values are quoted for you.') : null);
+    el.append(foot);
+    if (suggest && !model.rows.length) {
+      const ideas = [];
+      for (const s of subs) {
+        if (ideas.length >= 4) break;
+        const kind = kindOf(s, s.expr, scope);
+        if (s.expr === 'task().state_info') continue;
+        if (kind === 'list' || kind === 'dict') ideas.push({ left: s.expr, op: 'notempty', right: '', text: `${s.label} ${kind === 'list' ? 'has items' : 'is not empty'}` });
+        else if (kind === 'boolean') ideas.push({ left: s.expr, op: 'true', right: '', text: `${s.label} is true` });
+        else if (s.own || kind !== 'any') ideas.push({ left: s.expr, op: 'true', right: '', text: `${s.label} is not empty` });
+      }
+      if (ideas.length) {
+        el.append(h('div', { class: 'cond-ideas' }, h('span', { class: 'muted small' }, 'Quick:'),
+          ideas.map(it => h('button', { type: 'button', class: 'chip-var', onclick: () => addRow({ left: it.left, op: it.op, right: it.right }) }, it.text))));
+      }
     }
   };
   draw();
