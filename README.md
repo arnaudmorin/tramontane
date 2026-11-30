@@ -12,9 +12,11 @@ Features:
   on-error and on-complete ports, set conditions, and configure input,
   publish, with-items, join, retry, timeouts and more. Undo/redo, auto layout,
   direct and reverse workflows.
-- **YAML editor** next to the designer, with highlighting. The YAML and the
-  designer stay in sync, key order is kept, and you can validate against
-  Mistral before saving.
+- **YAML editor** next to the designer (CodeMirror), with YAQL completion
+  and checks inside `<% %>`. The YAML and the designer stay in sync, key
+  order is kept, and you can validate against Mistral before saving.
+- **YAQL help** in the designer: completion, checks with fixes, condition
+  and loop builders, and previews using the data of a past execution.
 - **Executions**: live graph of task executions (built from
   `runtime_context.triggered_by`, like CloudFlow), path highlighting, a
   definition view colored by task state, task results and published vars,
@@ -86,7 +88,9 @@ HttpOnly session cookie, and logging out revokes the token.
   designer
 - `security.go`: security headers and cross-site request checks
 - `web/`: frontend (`js/graph.js` layout and canvas, `js/designer.js` visual
-  editor, `js/wfmodel.js` Mistral DSL model, `js/pages/*` screens)
+  editor, `js/wfmodel.js` Mistral DSL model, `js/yaql/*` YAQL engine and
+  help, `js/pages/*` screens)
+- `web/vendor/codemirror`: CodeMirror 5.65.18, unmodified (MIT)
 
 Designer node positions are stored in the browser (localStorage). Mistral
 definitions have no place to keep them.

@@ -223,15 +223,34 @@ pre.json { background: var(--panel-2); border: 1px solid var(--border); border-r
 .login img { width: 48px; }
 
 /* Code editor */
-.code-editor { position: relative; display: flex; border: 1px solid var(--border-strong); border-radius: 8px; overflow: hidden; background: var(--panel); font: 12.5px/19px var(--mono); }
-.code-editor.fill { flex: 1; min-height: 0; border-radius: 0; border: 0; }
-.code-editor .gutter { flex: none; padding: 10px 8px 10px 12px; text-align: right; color: var(--fg-3); background: var(--panel-2); border-right: 1px solid var(--border); user-select: none; overflow: hidden; white-space: pre; }
-.code-editor .gutter .err { color: var(--error); font-weight: 700; }
-.code-editor .scroller { position: relative; flex: 1; overflow: auto; }
-.code-editor pre, .code-editor textarea { margin: 0; padding: 10px 12px; font: inherit; white-space: pre; tab-size: 2; border: 0; border-radius: 0; min-height: 100%; }
-.code-editor pre { pointer-events: none; color: var(--fg); position: absolute; inset: 0 auto auto 0; min-width: 100%; }
-.code-editor textarea { position: relative; background: transparent; color: transparent; caret-color: var(--fg); resize: none; width: 100%; overflow: hidden; box-shadow: none !important; display: block; }
-.code-editor textarea::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); color: transparent; }
+.code-editor { position: relative; border: 1px solid var(--border-strong); border-radius: 8px; overflow: hidden; background: var(--panel); }
+.code-editor.fill { flex: 1; min-height: 0; border-radius: 0; border: 0; display: flex; flex-direction: column; }
+.code-editor .CodeMirror { height: auto; min-height: var(--cm-min-height, 120px); font: 12.5px/19px var(--mono); background: var(--panel); color: var(--fg); }
+.code-editor.fill .CodeMirror { flex: 1; height: 100%; min-height: 0; }
+.code-editor .CodeMirror-scroll { min-height: var(--cm-min-height, 120px); }
+.code-editor.fill .CodeMirror-scroll { min-height: 0; }
+.code-editor .CodeMirror-gutters { background: var(--panel-2); border-right: 1px solid var(--border); }
+.code-editor .CodeMirror-linenumber { color: var(--fg-3); padding: 0 8px 0 10px; }
+.code-editor .CodeMirror-lines { padding: 10px 0; }
+.code-editor .CodeMirror pre.CodeMirror-line, .code-editor .CodeMirror pre.CodeMirror-line-like { padding: 0 12px; }
+.code-editor .CodeMirror-cursor { border-left-color: var(--fg); }
+.code-editor .CodeMirror-selected, .code-editor .CodeMirror-focused .CodeMirror-selected { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.code-editor .CodeMirror-activeline-background { background: color-mix(in srgb, var(--fg) 4%, transparent); }
+.code-editor .CodeMirror-matchingbracket { color: var(--accent) !important; font-weight: 700; }
+.code-editor .cm-err-line { background: color-mix(in srgb, var(--error) 14%, transparent); }
+.code-editor .cm-atom { color: var(--accent); }
+.code-editor .cm-string { color: var(--success); }
+.code-editor .cm-number, .code-editor .cm-keyword { color: var(--warning); }
+.code-editor .cm-comment { color: var(--fg-3); font-style: italic; }
+.code-editor .cm-meta, .code-editor .cm-def { color: var(--fg-3); }
+.code-editor .cm-variable-2 { color: var(--purple); }
+.code-editor .cm-yaql { color: var(--purple); background: color-mix(in srgb, var(--purple) 7%, transparent); border-radius: 3px; }
+.CodeMirror-hints { z-index: 2000; background: var(--panel); border: 1px solid var(--border-strong); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.18); padding: 4px; font: 12.5px var(--mono); max-height: 260px; }
+.CodeMirror-hint { display: flex; gap: 8px; align-items: center; color: var(--fg); border-radius: 5px; padding: 3px 6px; max-width: 520px; }
+li.CodeMirror-hint-active { background: var(--accent-soft); color: var(--fg); }
+.CodeMirror-hint .ac-detail { margin-left: auto; padding-left: 12px; }
+.cm-hint-doc { position: fixed; z-index: 2001; width: 300px; background: var(--panel); border: 1px solid var(--border-strong); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.18); padding: 8px 10px; font-size: 12px; line-height: 1.4; color: var(--fg-2); white-space: pre-wrap; }
+.CodeMirror-lint-tooltip { z-index: 2000; background: var(--panel); color: var(--fg); border: 1px solid var(--border-strong); border-radius: 6px; font: 12px var(--sans, inherit); padding: 6px 8px; box-shadow: 0 6px 18px rgba(0,0,0,.15); }
 .tok-key { color: var(--accent); }
 .tok-str { color: var(--success); }
 .tok-num { color: var(--warning); }

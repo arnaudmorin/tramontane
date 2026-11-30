@@ -1,100 +1,83 @@
+// YAML editor on top of CodeMirror 5 (web/vendor/codemirror, loaded as classic scripts).
 import { h } from './ui.js';
+import { yaqlSupport } from './yamlyaql.js';
 
-function esc(s) { return s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])); }
+const CM = window.CodeMirror;
 
-function hlValue(v) {
-  if (!v) return '';
-  const parts = v.split(/(<%.*?%>|\{\{.*?\}\})/g);
-  return parts.map((p, i) => {
-    if (i % 2) return `<span class="tok-expr">${esc(p)}</span>`;
-    const t = p.trim();
-    if (/^(['"]).*\1$/.test(t)) return `<span class="tok-str">${esc(p)}</span>`;
-    if (/^-?\d+(\.\d+)?$|^(true|false|null|~)$/i.test(t)) return `<span class="tok-num">${esc(p)}</span>`;
-    return esc(p);
-  }).join('');
+// YAML with <% %> and {{ }} expressions highlighted on top.
+if (CM && !CM.modes['yaml-mistral']) {
+  CM.defineMode('yaml-mistral', config => CM.overlayMode(CM.getMode(config, 'yaml'), {
+    token(stream) {
+      if (stream.match('<%')) { while (!stream.eol() && !stream.match('%>', true)) stream.next(); return 'yaql'; }
+      if (stream.match('{{')) { while (!stream.eol() && !stream.match('}}', true)) stream.next(); return 'yaql'; }
+      while (stream.next() != null && !stream.match(/^(<%|\{\{)/, false)) { /* skip */ }
+      return null;
+    },
+  }));
 }
 
-function hlLine(line) {
-  const m = line.match(/^(\s*)(.*)$/);
-  let [, ind, rest] = m;
-  let out = esc(ind);
-  let comment = '';
-  const ci = rest.search(/(^|\s)#/);
-  if (ci >= 0) { comment = rest.slice(ci); rest = rest.slice(0, ci); }
-  const dash = rest.match(/^(-\s+)(.*)$/);
-  if (dash) { out += `<span class="tok-punc">${esc(dash[1])}</span>`; rest = dash[2]; }
-  const kv = rest.match(/^((?:"[^"]*"|'[^']*'|[^\s:#'"][^:#]*?))(\s*:)(\s|$)(.*)$/);
-  if (kv && !rest.startsWith('<%')) {
-    out += `<span class="tok-key">${esc(kv[1])}</span><span class="tok-punc">${esc(kv[2])}</span>${kv[3]}${hlValue(kv[4])}`;
-  } else {
-    out += hlValue(rest);
-  }
-  if (comment) out += `<span class="tok-com">${esc(comment)}</span>`;
-  return out;
-}
-
-export function codeEditor({ value = '', onChange, fill = false, readOnly = false, minLines = 6 } = {}) {
-  const gutter = h('div', { class: 'gutter' });
-  const pre = h('pre');
-  const ta = h('textarea', { spellcheck: 'false', autocomplete: 'off', autocapitalize: 'off', readOnly });
-  const scroller = h('div', { class: 'scroller' }, pre, ta);
-  const root = h('div', { class: 'code-editor' + (fill ? ' fill' : '') }, gutter, scroller);
-  let errLine = -1;
-
-  function render() {
-    const text = ta.value;
-    const lines = text.split('\n');
-    pre.innerHTML = lines.map(hlLine).join('\n') + '\n';
-    const n = Math.max(lines.length, minLines);
-    let g = '';
-    for (let i = 1; i <= n; i++) g += (i === errLine ? `<span class="err">${i}</span>` : i) + '\n';
-    gutter.innerHTML = g;
-    ta.style.height = '0';
-    ta.style.height = Math.max(ta.scrollHeight, n * 19 + 20) + 'px';
-    ta.style.width = '0';
-    ta.style.width = Math.max(ta.scrollWidth, scroller.clientWidth) + 'px';
-  }
-
-  scroller.addEventListener('scroll', () => { gutter.scrollTop = scroller.scrollTop; });
-  ta.addEventListener('input', () => { render(); onChange && onChange(ta.value); });
-  ta.addEventListener('keydown', e => {
-    if (e.key === 'Tab') {
-      e.preventDefault();
-      const s = ta.selectionStart, en = ta.selectionEnd;
-      if (s === en && !e.shiftKey) {
-        ta.setRangeText('  ', s, en, 'end');
-      } else {
-        const v = ta.value;
-        const ls = v.lastIndexOf('\n', s - 1) + 1;
-        const block = v.slice(ls, en);
-        const nb = e.shiftKey ? block.replace(/^ {1,2}/gm, '') : block.replace(/^/gm, '  ');
-        ta.setRangeText(nb, ls, en, 'select');
-      }
-      ta.dispatchEvent(new Event('input'));
-    } else if (e.key === 'Enter') {
-      const s = ta.selectionStart;
-      const v = ta.value;
-      const ls = v.lastIndexOf('\n', s - 1) + 1;
-      const line = v.slice(ls, s);
-      let ind = line.match(/^\s*/)[0];
-      if (/:\s*$/.test(line) || /:\s*[|>][-+]?\s*$/.test(line)) ind += '  ';
-      else if (/^\s*-\s*$/.test(line)) ind += '  ';
-      e.preventDefault();
-      ta.setRangeText('\n' + ind, s, ta.selectionEnd, 'end');
-      ta.dispatchEvent(new Event('input'));
-    }
+// opts.yaql: { getDoc: () => parsed document, getSample: () => SampleStore } enables YAQL help.
+export function codeEditor({ value = '', onChange, fill = false, readOnly = false, minLines = 6, yaql = null } = {}) {
+  const root = h('div', { class: 'code-editor' + (fill ? ' fill' : '') });
+  const cm = CM(root, {
+    value,
+    mode: 'yaml-mistral',
+    lineNumbers: true,
+    readOnly,
+    indentUnit: 2,
+    tabSize: 2,
+    smartIndent: true,
+    lineWrapping: false,
+    matchBrackets: true,
+    styleActiveLine: !readOnly,
+    viewportMargin: fill ? 10 : Infinity,
+    gutters: yaql ? ['CodeMirror-linenumbers', 'CodeMirror-lint-markers'] : ['CodeMirror-linenumbers'],
+    extraKeys: {
+      Tab: c => (c.somethingSelected() ? c.indentSelection('add') : c.replaceSelection('  ', 'end')),
+      'Shift-Tab': c => c.indentSelection('subtract'),
+      'Ctrl-/': c => c.toggleComment(),
+      'Cmd-/': c => c.toggleComment(),
+      Enter: c => {
+        const cur = c.getCursor();
+        const line = c.getLine(cur.line).slice(0, cur.ch);
+        let ind = line.match(/^\s*/)[0];
+        if (/:\s*([|>][-+]?)?\s*$/.test(line) || /^\s*-\s*$/.test(line)) ind += '  ';
+        c.replaceSelection('\n' + ind, 'end');
+      },
+    },
   });
-  const ro = new ResizeObserver(() => render());
-  ro.observe(scroller);
-
-  ta.value = value;
-  render();
+  if (!fill) root.style.setProperty('--cm-min-height', `${minLines * 19 + 20}px`);
+  let errLine = null;
+  let silent = false;
+  cm.on('change', () => {
+    if (errLine !== null) { cm.removeLineClass(errLine, 'background', 'cm-err-line'); errLine = null; }
+    if (!silent && onChange) onChange(cm.getValue());
+  });
+  if (yaql && !readOnly) yaqlSupport(cm, yaql);
+  // CodeMirror measures itself: refresh when the element is shown or resized.
+  const ro = new ResizeObserver(() => cm.refresh());
+  ro.observe(root);
 
   return {
     el: root,
-    get value() { return ta.value; },
-    set value(v) { ta.value = v; render(); },
-    setError(line) { errLine = line; render(); },
-    focus() { ta.focus(); },
+    cm,
+    get value() { return cm.getValue(); },
+    set value(v) {
+      if (v === cm.getValue()) return;
+      silent = true;
+      const scroll = cm.getScrollInfo();
+      cm.setValue(v);
+      cm.scrollTo(scroll.left, scroll.top);
+      silent = false;
+    },
+    setError(line) {
+      if (errLine !== null) cm.removeLineClass(errLine, 'background', 'cm-err-line');
+      errLine = null;
+      if (line > 0 && line <= cm.lineCount()) {
+        errLine = cm.addLineClass(line - 1, 'background', 'cm-err-line');
+        cm.scrollIntoView({ line: line - 1, ch: 0 }, 80);
+      }
+    },
+    focus() { cm.focus(); },
   };
 }

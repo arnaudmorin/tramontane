@@ -126,7 +126,7 @@ function caretX(input) {
   return Math.min(input.clientWidth - 40, parseFloat(cs.paddingLeft) + w - input.scrollLeft);
 }
 
-const KIND = { var: '$', 'var-maybe': '$', field: '·', key: '·', method: 'ƒ', function: 'ƒ', keyword: 'k', task: 'T', snippet: '⋯' };
+export const KIND = { var: '$', 'var-maybe': '$', field: '·', key: '·', method: 'ƒ', function: 'ƒ', keyword: 'k', task: 'T', snippet: '⋯' };
 
 // Attaches autocomplete, lint and preview to an input or textarea.
 // opts: {scope: () => scope, sample, task, bare, onState({diags, preview})}

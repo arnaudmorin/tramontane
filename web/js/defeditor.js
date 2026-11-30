@@ -1,4 +1,4 @@
-import { h, btn, clear, toast, errMsg, icon } from './ui.js';
+import { h, btn, clear, toast, errMsg, icon, debounce } from './ui.js';
 import { api } from './api.js';
 import { codeEditor } from './codeeditor.js';
 import { Designer } from './designer.js';
@@ -21,7 +21,14 @@ export async function definitionEditor({ yaml, storageKey, lockName = false, edi
 
   const makeDesigner = () => new Designer({ doc, editable, storageKey, lockName, wfName, onChange: d => { doc = d; docChanged = true; setDirty(true); } });
   let designer = doc ? makeDesigner() : null;
-  const code = codeEditor({ value: yaml, fill: true, onChange: v => { text = v; setDirty(text !== savedText || docChanged); code.setError(-1); errEl.textContent = ''; } });
+  // Parsed copy of the YAML being typed, for the YAQL help in the editor.
+  let liveDoc = doc;
+  const reparse = debounce(() => api.toJSON(text).then(d => { liveDoc = d; }).catch(() => {}), 600);
+  const code = codeEditor({
+    value: yaml, fill: true,
+    yaql: { getDoc: () => liveDoc, getSample: () => designer && designer.sample },
+    onChange: v => { text = v; setDirty(text !== savedText || docChanged); code.setError(-1); errEl.textContent = ''; reparse(); },
+  });
   const errEl = h('div', { class: 'field-error', style: { padding: '0 20px' } });
 
   const content = h('div', { class: 'vfill' });
@@ -33,6 +40,7 @@ export async function definitionEditor({ yaml, storageKey, lockName = false, edi
       text = await api.toYAML(doc);
       docChanged = false;
       code.value = text;
+      liveDoc = doc;
     }
     return text;
   }
@@ -106,6 +114,7 @@ export async function definitionEditor({ yaml, storageKey, lockName = false, edi
       else content.append(h('div', { class: 'empty-state' }, 'The definition cannot be parsed, fix it in the YAML tab.'));
     } else if (mode === 'yaml') {
       content.append(yamlPane);
+      requestAnimationFrame(() => { code.cm.refresh(); code.focus(); });
     } else {
       const t = extraTabs.find(x => x.key === mode);
       t.render(content);
