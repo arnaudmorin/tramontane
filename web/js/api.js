@@ -24,7 +24,7 @@ async function request(method, path, { body, query, text = false, raw = false } 
     const s = q.toString();
     if (s) url += (url.includes('?') ? '&' : '?') + s;
   }
-  const headers = { Accept: 'application/json' };
+  const headers = { Accept: 'application/json', 'X-Requested-With': 'mistral-ui' };
   let payload;
   if (body !== undefined) {
     if (text) {

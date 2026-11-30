@@ -18,7 +18,10 @@ import (
 	"time"
 )
 
-const sessionCookie = "mistral_ui_session"
+const (
+	sessionCookie = "mistral_ui_session"
+	maxSessions   = 10000
+)
 
 type Credentials struct {
 	Username      string `json:"username"`
@@ -61,13 +64,51 @@ func NewAuth(cfg Config) *Auth {
 func (a *Auth) gc() {
 	for range time.Tick(5 * time.Minute) {
 		a.mu.Lock()
-		for k, s := range a.sessions {
-			if time.Now().After(s.Expires) {
-				delete(a.sessions, k)
-			}
-		}
+		a.purgeLocked()
 		a.mu.Unlock()
 	}
+}
+
+func (a *Auth) purgeLocked() {
+	for k, s := range a.sessions {
+		if time.Now().After(s.Expires) {
+			delete(a.sessions, k)
+		}
+	}
+}
+
+func (a *Auth) keystoneURL() string {
+	u := a.cfg.KeystoneURL
+	if !strings.HasSuffix(u, "/v3") {
+		u += "/v3"
+	}
+	return u
+}
+
+// revoke invalidates a user token in keystone, best effort.
+func (a *Auth) revoke(token string) {
+	if token == "" {
+		return
+	}
+	req, err := http.NewRequest(http.MethodDelete, a.keystoneURL()+"/auth/tokens", nil)
+	if err != nil {
+		return
+	}
+	req.Header.Set("X-Auth-Token", token)
+	req.Header.Set("X-Subject-Token", token)
+	if resp, err := a.client.Do(req); err == nil {
+		resp.Body.Close()
+	}
+}
+
+func (a *Auth) dropSession(r *http.Request) {
+	c, err := r.Cookie(sessionCookie)
+	if err != nil {
+		return
+	}
+	a.mu.Lock()
+	delete(a.sessions, c.Value)
+	a.mu.Unlock()
 }
 
 type catalogEntry struct {
@@ -101,13 +142,10 @@ func (a *Auth) keystoneLogin(c Credentials) (*Session, error) {
 		body["auth"].(map[string]any)["scope"] = scope
 	}
 	buf, _ := json.Marshal(body)
-	authURL := a.cfg.KeystoneURL
-	if !strings.HasSuffix(authURL, "/v3") {
-		authURL += "/v3"
-	}
-	resp, err := a.client.Post(authURL+"/auth/tokens", "application/json", bytes.NewReader(buf))
+	resp, err := a.client.Post(a.keystoneURL()+"/auth/tokens", "application/json", bytes.NewReader(buf))
 	if err != nil {
-		return nil, fmt.Errorf("keystone unreachable: %w", err)
+		log.Printf("keystone unreachable: %v", err)
+		return nil, fmt.Errorf("keystone unreachable")
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(resp.Body)
@@ -234,15 +272,26 @@ func (a *Auth) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	id := newID()
 	a.mu.Lock()
-	a.sessions[id] = s
+	if len(a.sessions) >= maxSessions {
+		a.purgeLocked()
+	}
+	full := len(a.sessions) >= maxSessions
+	if !full {
+		a.sessions[id] = s
+	}
 	a.mu.Unlock()
+	if full {
+		a.revoke(s.Token)
+		writeError(w, http.StatusServiceUnavailable, "too many sessions, try again later")
+		return
+	}
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookie,
 		Value:    id,
 		Path:     "/",
 		HttpOnly: true,
 		SameSite: http.SameSiteStrictMode,
-		Secure:   r.TLS != nil,
+		Secure:   isHTTPS(r),
 		Expires:  s.Expires,
 	})
 	writeJSON(w, http.StatusOK, map[string]string{"user": s.User, "project": s.Project})
@@ -251,10 +300,14 @@ func (a *Auth) handleLogin(w http.ResponseWriter, r *http.Request) {
 func (a *Auth) handleLogout(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(sessionCookie); err == nil {
 		a.mu.Lock()
+		s := a.sessions[c.Value]
 		delete(a.sessions, c.Value)
 		a.mu.Unlock()
+		if s != nil {
+			a.revoke(s.Token)
+		}
 	}
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", MaxAge: -1})
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: isHTTPS(r)})
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -267,23 +320,57 @@ func (a *Auth) proxy() http.Handler {
 			pr.SetURL(target)
 			pr.Out.URL.Path = strings.TrimRight(target.Path, "/") + "/v2/" + strings.TrimPrefix(pr.In.URL.Path, "/api/")
 			pr.Out.URL.RawPath = ""
-			pr.Out.Header.Del("Cookie")
+			for _, h := range []string{"Cookie", "Authorization", "X-Auth-Token", "X-Subject-Token", "Origin", "Referer", csrfHeader} {
+				pr.Out.Header.Del(h)
+			}
 			if s.Token != "" {
 				pr.Out.Header.Set("X-Auth-Token", s.Token)
 			}
 		},
+		ModifyResponse: func(resp *http.Response) error {
+			resp.Header.Del("Set-Cookie")
+			for k := range resp.Header {
+				if strings.HasPrefix(k, "Access-Control-") {
+					resp.Header.Del(k)
+				}
+			}
+			if resp.StatusCode == http.StatusUnauthorized && a.cfg.AuthMode == "keystone" {
+				a.dropSession(resp.Request.Context().Value(inReqKey{}).(*http.Request))
+			}
+			return nil
+		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			log.Printf("proxy error: %v", err)
-			writeError(w, http.StatusBadGateway, "Mistral API unreachable: "+err.Error())
+			writeError(w, http.StatusBadGateway, "Mistral API unreachable")
 		},
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+		default:
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
 		s := a.session(r)
 		if s == nil {
 			writeError(w, http.StatusUnauthorized, "not authenticated")
 			return
 		}
-		rp.ServeHTTP(w, r.WithContext(withSession(r.Context(), s)))
+		ctx := context.WithValue(withSession(r.Context(), s), inReqKey{}, r)
+		rp.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+type inReqKey struct{}
+
+// require refuses requests without a valid session.
+func (a *Auth) require(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if a.session(r) == nil {
+			writeError(w, http.StatusUnauthorized, "not authenticated")
+			return
+		}
+		h.ServeHTTP(w, r)
 	})
 }
 

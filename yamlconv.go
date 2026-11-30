@@ -13,7 +13,11 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const maxBody = 4 << 20
+const (
+	maxBody = 4 << 20
+	// maxOut bounds the JSON output, so YAML aliases cannot blow up memory.
+	maxOut = 16 << 20
+)
 
 // YAMLToJSON converts YAML to JSON, keeping mapping key order.
 func YAMLToJSON(src []byte) ([]byte, error) {
@@ -34,6 +38,9 @@ func YAMLToJSON(src []byte) ([]byte, error) {
 func writeNode(buf *bytes.Buffer, n *yaml.Node, depth int) error {
 	if depth > 200 {
 		return errors.New("document too deep")
+	}
+	if buf.Len() > maxOut {
+		return errors.New("document too large")
 	}
 	switch n.Kind {
 	case yaml.AliasNode:

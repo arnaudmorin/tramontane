@@ -63,7 +63,19 @@ MISTRAL_URL=http://127.0.0.1:8989 ./mistral-ui
 | `INSECURE` | `false` | Skip TLS verification towards Keystone and Mistral |
 
 In `keystone` mode, tokens stay on the server. The browser only gets an
-HttpOnly session cookie.
+HttpOnly session cookie, and logging out revokes the token.
+
+## Security
+
+- Writes need an `X-Requested-With` header and a same-origin `Origin`, so
+  other sites cannot send requests with the user's session.
+- Pages are served with a strict Content Security Policy and cannot be
+  framed.
+- The proxy only forwards the Mistral v2 API, drops browser cookies and
+  credentials, and ends the session when Mistral answers 401.
+- Logs hold the method, path and status, never query strings or bodies.
+- Sessions live in memory: users log in again after a restart, and several
+  replicas need sticky sessions.
 
 ## Layout
 
@@ -71,6 +83,7 @@ HttpOnly session cookie.
   (`/api/*` → `$MISTRAL_URL/v2/*`)
 - `yamlconv.go`: YAML ↔ JSON conversion that keeps key order, used by the
   designer
+- `security.go`: security headers and cross-site request checks
 - `web/`: frontend (`js/graph.js` layout and canvas, `js/designer.js` visual
   editor, `js/wfmodel.js` Mistral DSL model, `js/pages/*` screens)
 

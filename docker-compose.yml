@@ -41,6 +41,9 @@ services:
       OS_USER_DOMAIN_NAME: ${OS_USER_DOMAIN_NAME:-Default}
       OS_PROJECT_DOMAIN_NAME: ${OS_PROJECT_DOMAIN_NAME:-Default}
       INSECURE: ${INSECURE:-false}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
     restart: unless-stopped
 
   mariadb:

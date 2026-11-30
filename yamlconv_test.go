@@ -79,3 +79,15 @@ func TestInvalidYAML(t *testing.T) {
 		t.Fatal("expected error")
 	}
 }
+
+func TestYAMLToJSONAliasBomb(t *testing.T) {
+	bomb := "a: &a [x, x, x, x, x, x, x, x, x, x]\n"
+	prev := "a"
+	for _, n := range []string{"b", "c", "d", "e", "f", "g", "h", "i"} {
+		bomb += n + ": &" + n + " [*" + prev + ", *" + prev + ", *" + prev + ", *" + prev + ", *" + prev + ", *" + prev + ", *" + prev + ", *" + prev + ", *" + prev + ", *" + prev + "]\n"
+		prev = n
+	}
+	if _, err := YAMLToJSON([]byte(bomb)); err == nil || !strings.Contains(err.Error(), "too large") {
+		t.Fatalf("expected a size error, got %v", err)
+	}
+}

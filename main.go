@@ -101,8 +101,8 @@ func main() {
 	mux.HandleFunc("GET /ui/config", auth.handleConfig)
 	mux.HandleFunc("POST /ui/login", auth.handleLogin)
 	mux.HandleFunc("POST /ui/logout", auth.handleLogout)
-	mux.HandleFunc("POST /ui/yaml2json", handleYAML2JSON)
-	mux.HandleFunc("POST /ui/json2yaml", handleJSON2YAML)
+	mux.Handle("POST /ui/yaml2json", auth.require(http.HandlerFunc(handleYAML2JSON)))
+	mux.Handle("POST /ui/json2yaml", auth.require(http.HandlerFunc(handleJSON2YAML)))
 	mux.Handle("/api/", auth.proxy())
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {
@@ -118,7 +118,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           logRequests(mux),
+		Handler:           logRequests(secureHeaders(csrfProtect(mux))),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	log.Printf("mistral-ui listening on %s (auth=%s, mistral=%s)", cfg.Listen, cfg.AuthMode, cfg.MistralURL)
@@ -151,7 +151,7 @@ func logRequests(h http.Handler) http.Handler {
 		}
 		h.ServeHTTP(rec, r)
 		if dynamic {
-			log.Printf("%s %s %d %s", r.Method, r.URL.RequestURI(), rec.code, time.Since(start).Round(time.Millisecond))
+			log.Printf("%s %s %d %s", r.Method, r.URL.Path, rec.code, time.Since(start).Round(time.Millisecond))
 		}
 	})
 }
