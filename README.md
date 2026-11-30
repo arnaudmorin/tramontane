@@ -32,19 +32,19 @@ Features:
   and environments.
 - Dashboard with 24h activity, light and dark themes.
 
-## Run with docker compose
+## Run with docker
 
-UI only, pointing to an existing Mistral API:
+An image is built for each commit on `master`:
+
+```sh
+docker run -d -p 8080:8080 -e MISTRAL_URL=http://mistral.example.org:8989 \
+  ghcr.io/arnaudmorin/tramontane:latest
+```
+
+Or with docker compose:
 
 ```sh
 MISTRAL_URL=http://mistral.example.org:8989 docker compose up -d
-```
-
-UI with a complete Mistral stack (MariaDB, RabbitMQ, API, engine, executor),
-built from the Mistral source in `../mistral` (override with `MISTRAL_SRC`):
-
-```sh
-docker compose --profile mistral up -d --build
 ```
 
 Then open <http://localhost:8080>.
