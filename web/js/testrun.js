@@ -4,7 +4,7 @@ import { api } from './api.js';
 import { isObj } from './wfmodel.js';
 import { hasExpression, evaluateDeep, evaluateTemplate } from './yaql/mistral.js';
 
-const READ_ONLY = /^std\.(echo|noop|js|javascript|sleep)$|\.(\w+_)?(list|get|show|find|search|describe|query)(_\w+)?$/;
+export const READ_ONLY = /^std\.(echo|noop|js|javascript|sleep)$|\.(\w+_)?(list|get|show|find|search|describe|query)(_\w+)?$/;
 
 const deepHasExpr = v => (typeof v === 'string' ? hasExpression(v) : Array.isArray(v) ? v.some(deepHasExpr) : isObj(v) ? Object.values(v).some(deepHasExpr) : false);
 const yamlKey = k => (/^[A-Za-z_][\w-]*$/.test(k) ? k : JSON.stringify(k));
@@ -31,6 +31,27 @@ function prefill({ input, params, sample, taskName, scope }) {
 }
 
 const parseOut = v => { if (typeof v !== 'string') return v; try { return JSON.parse(v); } catch { return v; } };
+
+// Runs an action outside any workflow and waits for its result, polling when Mistral does not wait.
+export async function executeAction(name, input, { alive = () => true, onWait } = {}) {
+  const t0 = Date.now();
+  let r = await api.post('action_executions', { name, input: JSON.stringify(input || {}), params: JSON.stringify({ run_sync: true, save_result: true }) });
+  while (['RUNNING', 'IDLE', 'PAUSED'].includes(r.state) && alive() && Date.now() - t0 < 10 * 60000) {
+    onWait && onWait(Math.round((Date.now() - t0) / 1000));
+    await new Promise(res => setTimeout(res, 2000));
+    r = await api.get(`action_executions/${r.id}`);
+  }
+  const o = parseOut(r.output);
+  return { ...r, raw: o, result: isObj(o) && 'result' in o ? o.result : o, secs: ((Date.now() - t0) / 1000).toFixed(1) };
+}
+
+export function resultView(r) {
+  return [
+    h('div', { class: 'row' }, h('b', null, 'Result'), stateBadge(r.state), h('span', { class: 'muted small' }, `${r.secs}s`), h('span', { class: 'spacer' }),
+      h('a', { href: `#/action-executions/${r.id}`, class: 'mono small muted' }, r.id)),
+    r.state === 'SUCCESS' ? jsonBlock(r.result) : h('div', { class: 'error-box' }, r.state_info || JSON.stringify(r.raw)),
+  ];
+}
 
 export function testRunAction({ action, input = {}, params = [], taskName, task, sample, scope, publishScope }) {
   const readOnly = READ_ONLY.test(action);
@@ -69,17 +90,10 @@ export function testRunAction({ action, input = {}, params = [], taskName, task,
     if (missing.length) { out.replaceChildren(errorBox(`Missing required input: ${missing.map(p => p.name).join(', ')}`)); return; }
     out.replaceChildren(loading(`Running ${action}…`));
     pubBox.replaceChildren();
-    const t0 = Date.now();
     try {
-      const r = await api.post('action_executions', { name: action, input: JSON.stringify(inp || {}), params: JSON.stringify({ run_sync: true, save_result: true }) });
-      const o = parseOut(r.output);
-      const result = isObj(o) && 'result' in o ? o.result : o;
-      const secs = ((Date.now() - t0) / 1000).toFixed(1);
-      out.replaceChildren(
-        h('div', { class: 'row' }, h('b', null, 'Result'), stateBadge(r.state), h('span', { class: 'muted small' }, `${secs}s`), h('span', { class: 'spacer' }), h('span', { class: 'mono small muted' }, r.id)),
-        r.state === 'SUCCESS' ? jsonBlock(result) : h('div', { class: 'error-box' }, r.state_info || JSON.stringify(o)));
-      if (r.state === 'SUCCESS') useResult(result, 'test result');
-      else if (r.state === 'RUNNING') out.append(h('div', { class: 'muted small' }, 'This action is asynchronous: check its result later in Action executions.'));
+      const r = await executeAction(action, inp, { alive: () => out.isConnected, onWait: secs => out.replaceChildren(loading(`Waiting for ${action}… ${secs}s`)) });
+      out.replaceChildren(...resultView(r));
+      if (r.state === 'SUCCESS') useResult(r.result, 'test result');
     } catch (e) { out.replaceChildren(errorBox(e)); }
   };
 

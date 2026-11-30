@@ -17,13 +17,16 @@ Features:
   order is kept, and you can validate against Mistral before saving.
 - **YAQL help** in the designer: completion, checks with fixes, condition
   and loop builders, and previews using the data of a past execution.
+- **Actions**: parameters with their documentation, and a test run of a
+  task's action whose result feeds the previews.
 - **Executions**: live graph of task executions (built from
   `runtime_context.triggered_by`, like CloudFlow), path highlighting, a
   definition view colored by task state, task results and published vars,
   action execution input/output, sub-workflow links, pause/resume/cancel,
   rerun or skip failed tasks, and run again with the same input.
-- **Run dialog** with a form built from the workflow input, plus environment
-  and params.
+- **Run dialog** with a typed form built from the workflow input (or raw
+  YAML), a stored or custom environment, and the target task of reverse
+  workflows.
 - Workbooks, ad-hoc actions (run or create), and lists with server-side
   search, filters and paging for tasks, action executions, cron triggers
   and environments.

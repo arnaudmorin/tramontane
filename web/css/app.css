@@ -573,3 +573,18 @@ textarea.yaml-ta { min-height: 320px; }
 .table td.check, .table th.check { width: 28px; padding-right: 0; }
 .cell-wide { max-width: 420px; }
 select.sm { height: 30px; font-size: 12.5px; padding: 0 6px; }
+.run-form { display: flex; flex-direction: column; gap: 8px; }
+.run-row { display: grid; grid-template-columns: minmax(140px, 32%) 1fr; gap: 10px; align-items: center; }
+.run-row textarea { min-height: 60px; }
+.run-key { display: flex; align-items: baseline; gap: 4px; min-width: 0; font-size: 13px; overflow: hidden; }
+.run-key .req { color: var(--error); font-weight: 700; }
+.run-type { margin-left: auto; font-size: 11px; color: var(--fg-3); white-space: nowrap; }
+.run-extra, details > .run-adv { margin-top: 4px; }
+.run-extra summary, .run-adv { cursor: pointer; font-size: 12.5px; color: var(--accent); }
+.run-extra textarea { margin-top: 6px; }
+.run-eval { align-self: end; padding-bottom: 8px; }
+@media (max-width: 640px) { .run-row { grid-template-columns: 1fr; gap: 4px; } }
+.param-table td { vertical-align: top; }
+.param-table .pdoc { font-size: 12.5px; line-height: 1.4; color: var(--fg-2); max-width: 560px; }
+.param-table .pdoc code { font: 11px var(--mono); background: var(--panel-2); padding: 0 3px; border-radius: 3px; }
+.param-table .req-star { color: var(--error); font-weight: 700; margin-left: 2px; }
