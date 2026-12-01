@@ -144,9 +144,18 @@ export function errorBox(e) {
   return h('div', { class: 'error-box' }, errMsg(e));
 }
 
+export function stateLabel(state) {
+  const s = String(state || '').replace(/_/g, ' ').toLowerCase();
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
 export function stateBadge(state) {
   if (!state) return h('span', { class: 'badge' }, '—');
-  return h('span', { class: 'badge ' + state }, h('span', { class: 'dot' }), state);
+  return h('span', { class: 'badge ' + state, title: state }, h('span', { class: 'dot' }), stateLabel(state));
+}
+
+export function stateCount(state, count) {
+  return h('span', { class: 'badge ' + state, title: state }, h('span', { class: 'dot' }), `${count} ${stateLabel(state).toLowerCase()}`);
 }
 
 export function parseDate(s) {

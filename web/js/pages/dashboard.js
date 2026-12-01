@@ -1,12 +1,14 @@
-import { h, icon, loading, errorBox, stateBadge, ago, duration, clear, parseDate, btn, stateInfoSummary } from '../ui.js';
+import { h, loading, errorBox, stateBadge, stateCount, stateLabel, ago, duration, parseDate, btn, stateInfoSummary } from '../ui.js';
 import { api } from '../api.js';
 import { navigate } from '../nav.js';
 
-const COLORS = { SUCCESS: 'var(--success)', ERROR: 'var(--error)', RUNNING: 'var(--info)', PAUSED: 'var(--warning)', CANCELLED: 'var(--muted)', IDLE: 'var(--fg-3)' };
+// Success is the normal case, so it stays quiet and errors and running work lead the chart.
+const COLORS = { SUCCESS: 'color-mix(in srgb, var(--success) 40%, var(--panel))', ERROR: 'var(--error)', RUNNING: 'var(--info)', PAUSED: 'var(--warning)', CANCELLED: 'var(--border-strong)', IDLE: 'var(--border-strong)' };
+const fmt = n => n.toLocaleString('en-US');
 
-function stat(label, value, ic, href) {
+function stat(label, value, href) {
   return h('a', { class: 'card stat', href, style: { color: 'inherit', textDecoration: 'none' } },
-    h('div', { class: 'label' }, icon(ic), label), h('div', { class: 'value' }, value));
+    h('div', { class: 'label' }, label), h('div', { class: 'value' }, value));
 }
 
 export async function render({ main }) {
@@ -51,7 +53,7 @@ export async function render({ main }) {
   const bars = h('div', { class: 'sparkbars' }, buckets.map((b, i) => {
     const total = Object.values(b).reduce((a, c) => a + c, 0);
     const hour = new Date(now - (23 - i) * 3600000);
-    const bar = h('div', { class: 'bar', title: `${hour.getHours()}:00 — ${total} execution(s)\n` + Object.entries(b).map(([s, c]) => `${s}: ${c}`).join('\n'), style: { height: Math.max(2, 100 * total / max) + '%' } });
+    const bar = h('div', { class: 'bar', title: `${hour.getHours()}:00 — ${total} execution(s)\n` + Object.entries(b).map(([s, c]) => `${stateLabel(s)}: ${c}`).join('\n'), style: { height: Math.max(2, 100 * total / max) + '%' } });
     for (const s of ['SUCCESS', 'ERROR', 'RUNNING', 'PAUSED', 'CANCELLED', 'IDLE']) {
       if (b[s]) bar.append(h('div', { style: { height: (100 * b[s] / total) + '%', background: COLORS[s] } }));
     }
@@ -66,36 +68,37 @@ export async function render({ main }) {
   }
   const topList = Object.entries(top).sort((a, b) => b[1].total - a[1].total).slice(0, 6);
 
-  const stateBar = h('div', { class: 'statebar' }, Object.entries(byState).map(([s, c]) => h('div', { title: `${s}: ${c}`, style: { width: (100 * c / day.length) + '%', background: COLORS[s] || 'var(--fg-3)' } })));
+  const stateBar = h('div', { class: 'statebar' }, Object.entries(byState).map(([s, c]) => h('div', { title: `${stateLabel(s)}: ${c}`, style: { width: (100 * c / day.length) + '%', background: COLORS[s] || 'var(--fg-3)' } })));
 
-  page.lastChild.replaceWith(h('div', { style: { display: 'flex', flexDirection: 'column', gap: '18px' } },
+  page.lastChild.replaceWith(h('div', { style: { display: 'flex', flexDirection: 'column', gap: '20px' } },
     h('div', { class: 'cards' },
-      stat('Workflows', wfs.length, 'workflow', '#/workflows'),
-      stat('Workbooks', wbs.length, 'book', '#/workbooks'),
-      stat('Cron triggers', crons.length, 'clock', '#/cron-triggers'),
-      stat('Running now', running, 'play', '#/executions'),
-      stat('Executions (24h)', day.length >= 5000 ? '5000+' : day.length, 'list', '#/executions'),
-      stat('Success rate (24h)', successRate, 'check2', '#/executions')),
+      stat('Workflows', fmt(wfs.length), '#/workflows'),
+      stat('Workbooks', fmt(wbs.length), '#/workbooks'),
+      stat('Cron triggers', fmt(crons.length), '#/cron-triggers'),
+      stat('Running now', fmt(running), '#/executions'),
+      stat('Executions, 24h', day.length >= 5000 ? '5,000+' : fmt(day.length), '#/executions'),
+      stat('Success rate, 24h', successRate, '#/executions')),
     h('div', { class: 'grid-2' },
       h('div', { class: 'card' },
         h('div', { class: 'card-head' }, h('h2', null, 'Executions per hour'), h('div', { class: 'spacer' }),
-          h('div', { class: 'legend-row' }, ['SUCCESS', 'ERROR', 'RUNNING'].map(s => h('span', null, h('i', { style: { background: COLORS[s] } }), s.toLowerCase())))),
-        h('div', { class: 'card-body', style: { display: 'flex', flexDirection: 'column', gap: '14px' } }, bars,
+          h('div', { class: 'legend-row' }, ['SUCCESS', 'ERROR', 'RUNNING'].map(s => h('span', null, h('i', { style: { background: COLORS[s] } }), stateLabel(s))))),
+        h('div', { class: 'card-body', style: { display: 'flex', flexDirection: 'column', gap: '16px', padding: '20px' } },
+          h('div', null, bars, h('div', { class: 'spark-axis' }, h('span', null, '24h ago'), h('span', null, '12h ago'), h('span', null, 'Now'))),
           day.length ? stateBar : h('div', { class: 'muted small' }, 'No executions in the last 24 hours'),
-          h('div', { class: 'chips' }, Object.entries(byState).map(([s, c]) => h('span', { class: 'badge ' + s }, `${c} ${s}`))))),
+          h('div', { class: 'chips' }, Object.entries(byState).sort((a, b) => b[1] - a[1]).map(([s, c]) => stateCount(s, c))))),
       h('div', { class: 'card' },
-        h('div', { class: 'card-head' }, h('h2', null, 'Most active workflows (24h)')),
-        h('div', { class: 'card-body', style: { display: 'flex', flexDirection: 'column', gap: '10px' } },
+        h('div', { class: 'card-head' }, h('h2', null, 'Most active workflows, 24h')),
+        h('div', { class: 'card-body', style: { display: 'flex', flexDirection: 'column', gap: '12px', padding: '20px' } },
           topList.length ? topList.map(([name, t]) => h('div', { class: 'row' },
             h('span', { class: 'grow ellipsis' }, name),
             t.error ? h('span', { class: 'badge ERROR' }, `${t.error} failed`) : null,
-            h('b', null, t.total))) : h('div', { class: 'muted small' }, 'Nothing yet')))),
+            h('span', { style: { fontWeight: 500, fontVariantNumeric: 'tabular-nums', minWidth: '32px', textAlign: 'right' } }, fmt(t.total)))) : h('div', { class: 'muted small' }, 'Nothing yet')))),
     h('div', { class: 'card' },
-      h('div', { class: 'card-head' }, h('h2', null, 'Recent executions'), h('div', { class: 'spacer' }), h('a', { href: '#/executions' }, 'View all →')),
+      h('div', { class: 'card-head' }, h('h2', null, 'Recent executions'), h('div', { class: 'spacer' }), h('a', { href: '#/executions', class: 'small' }, 'View all')),
       h('div', { class: 'table-wrap' }, h('table', { class: 'table' },
         h('tbody', null, recent.length ? recent.map(e => h('tr', { class: 'clickable', onclick: () => navigate(`/executions/${e.id}`) },
           h('td', { style: { width: '120px' } }, stateBadge(e.state)),
-          h('td', null, h('b', null, e.workflow_name), e.state_info && e.state === 'ERROR' ? h('div', { class: 'muted small ellipsis', style: { maxWidth: '600px' }, title: e.state_info }, stateInfoSummary(e.state_info)) : null),
+          h('td', null, h('span', { style: { fontWeight: 500 } }, e.workflow_name), e.state_info && e.state === 'ERROR' ? h('div', { class: 'muted small ellipsis', style: { maxWidth: '600px' }, title: e.state_info }, stateInfoSummary(e.state_info)) : null),
           h('td', { class: 'muted' }, ago(e.created_at)),
           h('td', { class: 'muted' }, duration(e.created_at, e.state === 'RUNNING' ? null : e.updated_at)))) :
           h('tr', null, h('td', { class: 'empty' }, 'No executions yet'))))))));

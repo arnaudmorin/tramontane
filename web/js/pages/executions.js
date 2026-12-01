@@ -1,4 +1,4 @@
-import { h, btn, table, loading, errorBox, stateBadge, ago, fmtDate, duration, shortId, toast, errMsg, confirmDialog, clear, searchBox, icon, fuzzyFilter } from '../ui.js';
+import { h, btn, table, loading, errorBox, stateBadge, stateLabel, ago, fmtDate, duration, shortId, toast, errMsg, confirmDialog, clear, searchBox, icon, fuzzyFilter } from '../ui.js';
 import { loadWorkflowNames } from '../designer.js';
 import { api } from '../api.js';
 import { navigate } from '../nav.js';
@@ -27,7 +27,7 @@ export function executionsTable(container, baseFilter = {}, { showFilters = true
         state = s;
         chips.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c.dataset.s === s));
         reset();
-      } }, s || 'All'));
+      } }, s ? stateLabel(s) : 'All'));
     }
     filters.append(chips, h('div', { class: 'spacer' }),
       h('label', { class: 'row small muted' }, rootChk, 'Hide sub-workflows'),

@@ -1,5 +1,5 @@
 // Server-side list of a Mistral collection: search, filters, paging, auto-refresh and bulk delete.
-import { h, btn, table, loading, errorBox, toast, errMsg, confirmDialog, clear, searchBox } from '../ui.js';
+import { h, btn, table, loading, errorBox, stateLabel, toast, errMsg, confirmDialog, clear, searchBox } from '../ui.js';
 import { api } from '../api.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -33,7 +33,7 @@ export function listView(container, opts) {
         state = s;
         chips.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c.dataset.s === s));
         reset();
-      } }, s || 'All'));
+      } }, s ? stateLabel(s) : 'All'));
     }
     bar.append(chips);
   }

@@ -1,4 +1,4 @@
-import { h, btn, loading, errorBox, stateBadge, fmtDate, duration, toast, errMsg, confirmDialog, clear, jsonBlock, icon, copy, parseMaybeJSON, shortId, stateInfo, stateInfoSummary } from '../ui.js';
+import { h, btn, loading, errorBox, stateBadge, stateCount, fmtDate, duration, toast, errMsg, confirmDialog, clear, jsonBlock, icon, copy, parseMaybeJSON, shortId, stateInfo, stateInfoSummary } from '../ui.js';
 import { api, yamlSnippet } from '../api.js';
 import { navigate } from '../nav.js';
 import { GraphView, legend } from '../graph.js';
@@ -177,7 +177,7 @@ export async function render({ main, id, query = {} }) {
         h('dt', null, 'State'), h('dd', null, stateBadge(ex.state)),
         h('dt', null, 'Started'), h('dd', null, fmtDate(ex.created_at)),
         h('dt', null, 'Updated'), h('dd', null, fmtDate(ex.updated_at)),
-        h('dt', null, 'Tasks'), h('dd', null, h('div', { class: 'chips' }, Object.entries(counts).map(([s, c]) => h('span', { class: 'badge ' + s }, `${c} ${s}`))))),
+        h('dt', null, 'Tasks'), h('dd', null, h('div', { class: 'chips' }, Object.entries(counts).map(([s, c]) => stateCount(s, c))))),
       ex.description ? h('div', { class: 'muted' }, ex.description) : null,
       ex.state_info ? [h('h3', null, 'State info'), stateInfo(ex.state_info)] : null,
       h('h3', null, 'Input'), jsonBlock(ex.input, 'Input'),
