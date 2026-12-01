@@ -1,4 +1,4 @@
-import { h, btn, loading, errorBox, stateBadge, fmtDate, duration, toast, errMsg, confirmDialog, clear, jsonBlock, icon, copy, parseMaybeJSON, shortId } from '../ui.js';
+import { h, btn, loading, errorBox, stateBadge, fmtDate, duration, toast, errMsg, confirmDialog, clear, jsonBlock, icon, copy, parseMaybeJSON, shortId, stateInfo, stateInfoSummary } from '../ui.js';
 import { api, yamlSnippet } from '../api.js';
 import { navigate } from '../nav.js';
 import { GraphView, legend } from '../graph.js';
@@ -94,7 +94,7 @@ export async function render({ main, id, query = {} }) {
       return {
         id: t.id, label: t.name, kind: t.type === 'WORKFLOW' ? 'workflow' : 'action', icon: t.type === 'WORKFLOW' ? 'layers' : null,
         state: t.state, sub: duration(t.started_at || t.created_at, ACTIVE.has(t.state) ? null : (t.finished_at || t.updated_at)),
-        badges, connectable: false, title: t.state_info || '',
+        badges, connectable: false, title: stateInfoSummary(t.state_info),
       };
     });
     const ids = new Set(tasks.map(t => t.id));
@@ -179,9 +179,9 @@ export async function render({ main, id, query = {} }) {
         h('dt', null, 'Updated'), h('dd', null, fmtDate(ex.updated_at)),
         h('dt', null, 'Tasks'), h('dd', null, h('div', { class: 'chips' }, Object.entries(counts).map(([s, c]) => h('span', { class: 'badge ' + s }, `${c} ${s}`))))),
       ex.description ? h('div', { class: 'muted' }, ex.description) : null,
-      ex.state_info ? [h('h3', null, 'State info'), h('div', { class: 'state-info' }, ex.state_info)] : null,
-      h('h3', null, 'Input'), jsonBlock(ex.input),
-      ex.output && ex.output !== '{}' ? [h('h3', null, 'Output'), jsonBlock(ex.output)] : null,
+      ex.state_info ? [h('h3', null, 'State info'), stateInfo(ex.state_info)] : null,
+      h('h3', null, 'Input'), jsonBlock(ex.input, 'Input'),
+      ex.output && ex.output !== '{}' ? [h('h3', null, 'Output'), jsonBlock(ex.output, 'Output')] : null,
       h('div', { class: 'muted small' }, 'Select a task in the graph to see its details.'));
   }
 
@@ -208,7 +208,7 @@ export async function render({ main, id, query = {} }) {
         h('dt', null, 'Started'), h('dd', null, fmtDate(t.started_at || t.created_at)),
         h('dt', null, 'Finished'), h('dd', null, fmtDate(t.finished_at)),
         h('dt', null, 'Duration'), h('dd', null, duration(t.started_at || t.created_at, ACTIVE.has(t.state) ? null : (t.finished_at || t.updated_at)))));
-    if (t.state_info) body.append(h('h3', null, 'State info'), h('div', { class: 'state-info' }, t.state_info));
+    if (t.state_info) body.append(h('h3', null, 'State info'), stateInfo(t.state_info));
     const details = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px' } }, loading());
     body.append(details);
     try {
@@ -225,8 +225,8 @@ export async function render({ main, id, query = {} }) {
         for (const s of subs) details.append(h('a', { href: `#/executions/${s.id}`, class: 'row card', style: { padding: '8px 10px' } }, icon('layers'), h('span', { class: 'grow' }, s.workflow_name), stateBadge(s.state)));
       }
       const published = parseMaybeJSON(full.published);
-      if (published && Object.keys(published).length) details.append(h('h3', null, 'Published'), jsonBlock(published));
-      details.append(h('h3', null, 'Result'), jsonBlock(full.result));
+      if (published && Object.keys(published).length) details.append(h('h3', null, 'Published'), jsonBlock(published, `${t.name} published`));
+      details.append(h('h3', null, 'Result'), jsonBlock(full.result, `${t.name} result`));
       if (aexs.length) {
         details.append(h('h3', null, `Action executions (${aexs.length})`));
         for (const a of aexs) {
@@ -238,8 +238,8 @@ export async function render({ main, id, query = {} }) {
             inner.append(loading());
             try {
               const full = await api.get(`action_executions/${a.id}`);
-              clear(inner).append(h('div', { class: 'mono small muted' }, a.id), h('b', null, 'Input'), jsonBlock(full.input), h('b', null, 'Output'), jsonBlock(full.output));
-              if (full.state_info) inner.append(h('div', { class: 'state-info' }, full.state_info));
+              clear(inner).append(h('div', { class: 'mono small muted' }, a.id), h('b', null, 'Input'), jsonBlock(full.input, `${a.name} input`), h('b', null, 'Output'), jsonBlock(full.output, `${a.name} output`));
+              if (full.state_info) inner.append(stateInfo(full.state_info));
             } catch (e) { clear(inner).append(errorBox(e)); }
           });
           details.append(d);
@@ -271,7 +271,7 @@ export async function render({ main, id, query = {} }) {
           requestAnimationFrame(() => graph.centerOn(t.id));
         } },
           h('td', null, stateBadge(t.state)),
-          h('td', null, h('b', null, t.name), t.state_info ? h('div', { class: 'muted small ellipsis', style: { maxWidth: '520px' } }, t.state_info) : null),
+          h('td', null, h('b', null, t.name), t.state_info ? h('div', { class: 'muted small ellipsis', style: { maxWidth: '520px' }, title: t.state_info }, stateInfoSummary(t.state_info)) : null),
           h('td', null, t.type),
           h('td', null, fmtDate(t.started_at || t.created_at)),
           h('td', null, duration(t.started_at || t.created_at, ACTIVE.has(t.state) ? null : (t.finished_at || t.updated_at)))));
@@ -290,10 +290,10 @@ export async function render({ main, id, query = {} }) {
           h('dt', null, 'Created'), h('dd', null, fmtDate(ex.created_at)),
           h('dt', null, 'Updated'), h('dd', null, fmtDate(ex.updated_at)),
           h('dt', null, 'Root execution'), h('dd', null, ex.root_execution_id ? h('a', { href: `#/executions/${ex.root_execution_id}`, class: 'mono' }, ex.root_execution_id) : '—'))),
-        ex.state_info ? h('div', { class: 'state-info' }, ex.state_info) : null,
+        ex.state_info ? stateInfo(ex.state_info) : null,
         h('div', { class: 'grid-2' },
-          h('div', { class: 'card card-body' }, h('h3', { class: 'section-title' }, 'Input'), jsonBlock(ex.input)),
-          h('div', { class: 'card card-body' }, h('h3', { class: 'section-title' }, 'Output'), jsonBlock(ex.output))),
+          h('div', { class: 'card card-body' }, h('h3', { class: 'section-title' }, 'Input'), jsonBlock(ex.input, 'Input')),
+          h('div', { class: 'card card-body' }, h('h3', { class: 'section-title' }, 'Output'), jsonBlock(ex.output, 'Output'))),
         h('div', { class: 'grid-2' },
           h('div', { class: 'card card-body' }, h('h3', { class: 'section-title' }, 'Params'), jsonBlock(ex.params)),
           h('div', { class: 'card card-body' }, h('h3', { class: 'section-title' }, 'Published global'), jsonBlock(ex.published_global))))));

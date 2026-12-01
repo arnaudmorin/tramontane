@@ -1,4 +1,4 @@
-import { h, icon, loading, errorBox, stateBadge, ago, duration, clear, parseDate, btn } from '../ui.js';
+import { h, icon, loading, errorBox, stateBadge, ago, duration, clear, parseDate, btn, stateInfoSummary } from '../ui.js';
 import { api } from '../api.js';
 import { navigate } from '../nav.js';
 
@@ -95,7 +95,7 @@ export async function render({ main }) {
       h('div', { class: 'table-wrap' }, h('table', { class: 'table' },
         h('tbody', null, recent.length ? recent.map(e => h('tr', { class: 'clickable', onclick: () => navigate(`/executions/${e.id}`) },
           h('td', { style: { width: '120px' } }, stateBadge(e.state)),
-          h('td', null, h('b', null, e.workflow_name), e.state_info && e.state === 'ERROR' ? h('div', { class: 'muted small ellipsis', style: { maxWidth: '600px' } }, e.state_info) : null),
+          h('td', null, h('b', null, e.workflow_name), e.state_info && e.state === 'ERROR' ? h('div', { class: 'muted small ellipsis', style: { maxWidth: '600px' }, title: e.state_info }, stateInfoSummary(e.state_info)) : null),
           h('td', { class: 'muted' }, ago(e.created_at)),
           h('td', { class: 'muted' }, duration(e.created_at, e.state === 'RUNNING' ? null : e.updated_at)))) :
           h('tr', null, h('td', { class: 'empty' }, 'No executions yet'))))))));

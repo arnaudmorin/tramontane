@@ -659,6 +659,10 @@ export class Designer {
       if (v === undefined || v === null) delete task.input; else task.input = v;
     }, { rerenderInspector: hasInline });
     const build = meta => {
+      const testRun = kind === 'action' && refName ? (override = {}) => testRunAction({
+        action: refName, input: { ...value(), ...override }, params: meta.params, taskName: name, task, sample: this.sample,
+        scope: buildScope(this.wf, name, 'input'), publishScope: buildScope(this.wf, name, 'publish'),
+      }) : null;
       holder.replaceChildren(section({
         title: 'Input',
         hint: meta.params.length ? `${meta.params.filter(p => p.required).length} required` : null,
@@ -666,10 +670,7 @@ export class Designer {
         startRaw: !structured,
         value: () => task.input,
         onRaw: v => this.mutate(() => { if (v === undefined) delete task.input; else task.input = v; }),
-        extra: kind === 'action' && refName ? [h('button', { type: 'button', class: 'ghost sm tr-btn', title: 'Run this action once with test input and see its result', onclick: () => testRunAction({
-          action: refName, input: value(), params: meta.params, taskName: name, task, sample: this.sample,
-          scope: buildScope(this.wf, name, 'input'), publishScope: buildScope(this.wf, name, 'publish'),
-        }) }, icon('play'), 'Test')] : [],
+        extra: testRun ? [h('button', { type: 'button', class: 'ghost sm tr-btn', title: 'Run this action once with test input and see its result', onclick: () => testRun() }, icon('play'), 'Test')] : [],
         render: () => kvEditor({
           value: value(),
           params: meta.params,
@@ -678,7 +679,7 @@ export class Designer {
           disabled: !this.editable,
           chips: this.varChips(),
           emptyText: meta.known ? 'This action takes no parameters' : 'Add the parameters to pass',
-          expr: { ...this.exprCtx(name, 'input'), onLoop: this.editable ? (key, value) => this.loopOver(name, task, kind, key, value) : null },
+          expr: { ...this.exprCtx(name, 'input'), testRun, onLoop: this.editable ? (key, value) => this.loopOver(name, task, kind, key, value) : null },
           onChange: set,
         }),
       }));

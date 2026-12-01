@@ -94,7 +94,7 @@ export function toast(msg, kind = 'info', ms = 4000) {
 
 export function modal({ title, body, actions = [], wide = false, onClose }) {
   const close = () => { bg.remove(); document.removeEventListener('keydown', onKey); onClose && onClose(); };
-  const onKey = e => { if (e.key === 'Escape') close(); };
+  const onKey = e => { if (e.key === 'Escape' && [...document.querySelectorAll('.modal-bg')].pop() === bg) close(); };
   const foot = h('div', { class: 'modal-foot' });
   const bg = h('div', { class: 'modal-bg', onmousedown: e => { if (e.target === bg) close(); } },
     h('div', { class: 'modal' + (wide ? ' wide' : '') },
@@ -206,12 +206,83 @@ export function jsonHTML(v) {
   });
 }
 
-export function jsonBlock(v) {
+export function jsonBlock(v, title = 'Value') {
   v = parseMaybeJSON(v);
   const text = typeof v === 'string' ? v : JSON.stringify(v, null, 2);
-  return h('div', { class: 'block' },
-    h('pre', { class: 'json', html: v == null ? '<span class="z">null</span>' : jsonHTML(v) }),
-    btn('', () => copy(text), { icon: 'copy', iconOnly: true, cls: 'sm copy', title: 'Copy' }));
+  const pre = () => h('pre', { class: 'json', html: v == null ? '<span class="z">null</span>' : jsonHTML(v) });
+  return h('div', { class: 'block' }, pre(),
+    h('div', { class: 'copy' },
+      btn('', () => showFull(title, pre(), text), { icon: 'fit', iconOnly: true, cls: 'sm', title: 'Open full size' }),
+      btn('', () => copy(text), { icon: 'copy', iconOnly: true, cls: 'sm', title: 'Copy' })));
+}
+
+function showFull(title, content, text) {
+  modal({ title, wide: true, body: h('div', { class: 'full-view' }, content),
+    actions: [{ label: 'Copy', icon: 'copy', run: () => { copy(text); return false; } }, { label: 'Close' }] });
+}
+
+function bracketEnd(s, i) {
+  for (let d = 0; i < s.length; i++) {
+    if (s[i] === '[') d++;
+    else if (s[i] === ']' && --d === 0) return i;
+  }
+  return -1;
+}
+
+function splitFields(s) {
+  const out = [];
+  let d = 0, start = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if ('[({'.includes(c)) d++;
+    else if (')]}'.includes(c)) d--;
+    else if (c === ',' && d === 0 && /^\s*\w+=/.test(s.slice(i + 1))) { out.push(s.slice(start, i)); start = i + 1; }
+  }
+  out.push(s.slice(start));
+  return out.map(p => { const k = p.indexOf('='); return [p.slice(0, k).trim(), p.slice(k + 1).trim()]; });
+}
+
+// Mistral errors look like "msg [k=v, error=inner msg [k=v, error=...]]"; nested errors are flattened.
+function parseMsg(s) {
+  const fields = [];
+  const i = s.indexOf('[');
+  const end = i < 0 ? -1 : bracketEnd(s, i);
+  if (end < 0 || !/^\s*\w+=/.test(s.slice(i + 1))) return { msg: s.trim(), fields };
+  for (const [k, v] of splitFields(s.slice(i + 1, end))) {
+    const sub = parseMsg(v);
+    const same = sub.fields.findIndex(f => f[0] === k);
+    if (same >= 0) sub.msg = `${sub.msg}: ${sub.fields.splice(same, 1)[0][1]}`;
+    fields.push([k, sub.msg], ...sub.fields);
+  }
+  return { msg: (s.slice(0, i) + s.slice(end + 1)).trim().replace(/:$/, '').trim(), fields };
+}
+
+export function parseStateInfo(text) {
+  const tb = text.search(/\n\s*Traceback \(most recent call last\):/);
+  const head = (tb < 0 ? text : text.slice(0, tb)).trim();
+  return { ...parseMsg(head), trace: tb < 0 ? '' : text.slice(tb).trim() };
+}
+
+export function stateInfoSummary(text) {
+  if (!text) return '';
+  const { msg, fields } = parseStateInfo(text);
+  const err = fields.find(f => f[0] === 'error');
+  return err ? err[1] : msg;
+}
+
+export function stateInfo(text) {
+  const { msg, fields, trace } = parseStateInfo(text);
+  const view = open => [
+    h('div', { class: 'si-msg' }, msg || 'Error'),
+    fields.length ? h('dl', { class: 'si-fields' }, fields.map(([k, v]) => [h('dt', null, k), h('dd', null, v)])) : null,
+    trace ? h('details', { class: 'si-trace', open }, h('summary', null, `Traceback (${trace.split('\n').length} lines)`), h('pre', null, trace)) : null,
+  ];
+  return h('div', { class: 'state-info' },
+    h('div', { class: 'si-actions' },
+      btn('', () => showFull('State info', h('div', { class: 'state-info full' }, view(true)), text),
+        { icon: 'fit', iconOnly: true, cls: 'ghost sm', title: 'Open full size' }),
+      btn('', () => copy(text), { icon: 'copy', iconOnly: true, cls: 'ghost sm', title: 'Copy' })),
+    view(false));
 }
 
 export async function copy(text) {

@@ -867,7 +867,9 @@ export function openExprEditor({ value, ctx, mode = 'value', title, onApply, edi
   const ax = attachExpr(ta, { ...ctx, onState: s => { renderState(s); if (builder && document.activeElement === ta) builder.set(ta.value); } });
   const unsub = ctx.sample.on(() => { side.refresh(); ax.validate(); });
 
-  const top = h('div', { class: 'xe-top' }, h('span', { class: 'muted small' }, ctx.task ? `In task ${ctx.task}` : 'Workflow level'), h('div', { class: 'spacer' }), sampleButton(ctx.sample, ctx.wfName));
+  const top = h('div', { class: 'xe-top' }, h('span', { class: 'muted small' }, ctx.task ? `In task ${ctx.task}` : 'Workflow level'), h('div', { class: 'spacer' }),
+    ctx.testRun ? h('button', { type: 'button', class: 'sample-btn', title: 'Run this action once with this value as input and see its result', onclick: () => ctx.testRun(ta.value) }, icon('play'), h('span', null, 'Test action')) : null,
+    sampleButton(ctx.sample, ctx.wfName));
   const main = h('div', { class: 'xe-main' }, top);
   if (mode === 'condition') {
     const holder = h('div');

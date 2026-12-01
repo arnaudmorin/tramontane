@@ -1,5 +1,5 @@
 // Runs a single action from the designer with test input, and feeds its result to the previews.
-import { h, icon, modal, loading, errorBox, jsonBlock, stateBadge, toast, errMsg, jsonHTML } from './ui.js';
+import { h, icon, modal, loading, errorBox, jsonBlock, stateBadge, toast, errMsg, jsonHTML, stateInfo } from './ui.js';
 import { api } from './api.js';
 import { isObj } from './wfmodel.js';
 import { hasExpression, evaluateDeep, evaluateTemplate } from './yaql/mistral.js';
@@ -49,7 +49,7 @@ export function resultView(r) {
   return [
     h('div', { class: 'row' }, h('b', null, 'Result'), stateBadge(r.state), h('span', { class: 'muted small' }, `${r.secs}s`), h('span', { class: 'spacer' }),
       h('a', { href: `#/action-executions/${r.id}`, class: 'mono small muted' }, r.id)),
-    r.state === 'SUCCESS' ? jsonBlock(r.result) : h('div', { class: 'error-box' }, r.state_info || JSON.stringify(r.raw)),
+    r.state === 'SUCCESS' ? jsonBlock(r.result) : r.state_info ? stateInfo(r.state_info) : h('div', { class: 'error-box' }, JSON.stringify(r.raw)),
   ];
 }
 

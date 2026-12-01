@@ -211,7 +211,8 @@ export function kvEditor({ value, params = [], allowExtra = true, keyPlaceholder
   };
   const enhance = (inp, key) => {
     if (!expr) return inp;
-    const { fx } = exprInline(inp, { ctx: expr, title: () => key(), onState: s => { states.set(inp, { ...s, key }); drawStatus(); } });
+    const ctx = expr.testRun ? { ...expr, testRun: v => expr.testRun({ [key()]: v }) } : expr;
+    const { fx } = exprInline(inp, { ctx, title: () => key(), onState: s => { states.set(inp, { ...s, key }); drawStatus(); } });
     inp.addEventListener('focus', () => { focusedKey = key(); drawStatus(); });
     inp.addEventListener('blur', () => setTimeout(() => { if (focusedKey === key()) { focusedKey = null; drawStatus(); } }, 150));
     return h('div', { class: 'kv-valwrap' }, inp, fx);

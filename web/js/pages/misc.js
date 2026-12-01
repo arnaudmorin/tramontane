@@ -1,4 +1,4 @@
-import { h, btn, loading, errorBox, fmtDate, ago, toast, errMsg, confirmDialog, clear, modal, field, jsonBlock, stateBadge, duration, shortId, parseMaybeJSON, copy } from '../ui.js';
+import { h, btn, loading, errorBox, fmtDate, ago, toast, errMsg, confirmDialog, clear, modal, field, jsonBlock, stateBadge, duration, shortId, parseMaybeJSON, copy, stateInfo, stateInfoSummary } from '../ui.js';
 import { api, yamlSnippet } from '../api.js';
 import { codeEditor } from '../codeeditor.js';
 import { loadWorkflowNames } from '../designer.js';
@@ -21,7 +21,7 @@ function idCell(id) {
 }
 
 function block(title, v) {
-  return h('div', { class: 'card card-body' }, h('h3', { class: 'section-title' }, title), jsonBlock(v));
+  return h('div', { class: 'card card-body' }, h('h3', { class: 'section-title' }, title), jsonBlock(v, title));
 }
 
 // ---------------------------------------------------------------- tasks
@@ -38,7 +38,7 @@ export async function renderTasks({ main, query }) {
     baseQuery: query.workflow_execution_id ? { workflow_execution_id: query.workflow_execution_id } : {},
     columns: [
       { label: 'State', render: t => stateBadge(t.state) },
-      { label: 'Task', render: t => h('div', null, h('b', null, t.name), t.state_info ? h('div', { class: 'muted small ellipsis cell-wide' }, t.state_info) : null) },
+      { label: 'Task', render: t => h('div', null, h('b', null, t.name), t.state_info ? h('div', { class: 'muted small ellipsis cell-wide', title: t.state_info }, stateInfoSummary(t.state_info)) : null) },
       { label: 'Workflow', render: t => h('a', { href: `#/executions/${t.workflow_execution_id}` }, t.workflow_name) },
       { label: 'Type', render: t => h('span', { class: 'badge' }, t.type) },
       { label: 'Started', render: t => h('span', { title: fmtDate(t.started_at || t.created_at) }, ago(t.started_at || t.created_at)) },
@@ -71,7 +71,7 @@ export async function renderActionExecutions({ main }) {
     byId: true,
     columns: [
       { label: 'State', render: a => stateBadge(a.state) },
-      { label: 'Action', render: a => h('div', null, h('b', { class: 'mono' }, a.name), a.state_info ? h('div', { class: 'muted small ellipsis cell-wide' }, a.state_info) : null) },
+      { label: 'Action', render: a => h('div', null, h('b', { class: 'mono' }, a.name), a.state_info ? h('div', { class: 'muted small ellipsis cell-wide', title: a.state_info }, stateInfoSummary(a.state_info)) : null) },
       { label: 'Workflow / task', render: a => (a.task_execution_id ? h('a', { href: `#/tasks/${a.task_execution_id}` }, `${a.workflow_name} · ${a.task_name}`) : h('span', { class: 'muted' }, 'standalone')) },
       { label: 'ID', render: a => h('span', { class: 'mono', title: a.id }, shortId(a.id)) },
       { label: 'Started', render: a => h('span', { title: fmtDate(a.created_at) }, ago(a.created_at)) },
@@ -114,7 +114,7 @@ export async function renderActionExecution({ main, id }) {
       ['Created', fmtDate(a.created_at)],
       ['Duration', duration(a.created_at, ACTIVE.has(a.state) ? null : a.updated_at)],
     ]),
-    a.state_info ? h('div', { class: 'state-info' }, a.state_info) : null,
+    a.state_info ? stateInfo(a.state_info) : null,
     h('div', { class: 'grid-2' }, block('Input', a.input), block('Output', a.output)));
 }
 
